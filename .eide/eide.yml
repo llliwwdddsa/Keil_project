@@ -1,7 +1,7 @@
 version: "4.1"
 name: project
 type: C51
-deviceName: null
+deviceName: AT89C52
 packDir: null
 srcDirs: []
 virtualFolder:

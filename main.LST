@@ -1,0 +1,58 @@
+C51 COMPILER V9.54   MAIN                                                                  12/12/2026 22:15:53 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE MAIN
+OBJECT MODULE PLACED IN build/Target 1/.obj/main.o
+COMPILER INVOKED BY: D:\Keil_51\C51\BIN\C51.exe main.c INCDIR(D:/Keil_51/C51/INC;D:/Keil_51/C51/INC/Atmel) OBJECT(build/
+                    -Target 1/.obj/main.o)
+
+line level    source
+
+   1          #include <REGX52.H>
+   2          
+   3          /*
+   4           * 点灯测试程序 (VS Code 编辑, Keil 查看)
+   5           * 芯片: AT89C52 / STC89C52 等 8051
+   6           * 现象: P2 口 8 个 LED 每约 0.5 秒 全亮 / 全灭 交替
+   7           * 说明: 常见开发板 LED 接在 P2 口, 低电平点亮
+   8           */
+   9          
+  10          void Delay500ms(void)           // 约 500ms 延时 @ 12.000MHz 晶振
+  11          {
+  12   1              unsigned char i, j, k;
+  13   1              i = 4;
+  14   1              j = 129;
+  15   1              k = 119;
+  16   1              do
+  17   1              {
+  18   2                      do
+  19   2                      {
+  20   3                              while (--k);
+  21   3                      } while (--j);
+  22   2              } while (--i);
+  23   1      }
+  24          
+  25          void main(void)
+  26          {
+  27   1              while (1)
+  28   1              {
+  29   2                      P2 = 0x00;              // 输出低电平, LED 全亮
+  30   2                      Delay500ms();
+  31   2                      P2 = 0xFF;              // 输出高电平, LED 全灭
+  32   2                      Delay500ms();
+  33   2              }
+  34   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =     27    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)
