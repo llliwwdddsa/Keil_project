@@ -1,0 +1,53 @@
+C51 COMPILER V9.54   DELAY                                                                 12/13/2026 14:23:41 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE DELAY
+OBJECT MODULE PLACED IN .\Objects\delay.obj
+COMPILER INVOKED BY: D:\Keil_51\C51\BIN\C51.EXE Common\delay.c OPTIMIZE(8,SPEED) BROWSE INCDIR(.\Common;.\Drivers) DEBUG
+                    - OBJECTEXTEND PRINT(.\Listings\delay.lst) TABS(2) OBJECT(.\Objects\delay.obj)
+
+line level    source
+
+   1          /*
+   2           * delay.c - 软件延时
+   3           * 说明: 按 11.0592MHz 晶振、12T 模式估算, 只用于演示等场合;
+   4           *       实际精度受优化等级和中断影响, 不用于精确计时
+   5           */
+   6          
+   7          #include "delay.h"
+   8          
+   9          /*
+  10           * 函数: Delay_ms
+  11           * 功能: 延时约 ms 毫秒
+  12           * 参数: ms - 毫秒数
+  13           * 返回: 无
+  14           * 注意: 阻塞式延时, 延时期间 PWM 中断照常工作, 电机不会停
+  15           */
+  16          void Delay_ms(unsigned int ms)
+  17          {
+  18   1        unsigned char i, j;
+  19   1      
+  20   1        while (ms--)
+  21   1        {
+  22   2          i = 2;
+  23   2          j = 239;
+  24   2          do
+  25   2          {
+  26   3            while (--j);
+  27   3          } while (--i);
+  28   2        }
+  29   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =     21    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =   ----    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

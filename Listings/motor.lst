@@ -1,0 +1,333 @@
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE MOTOR
+OBJECT MODULE PLACED IN .\Objects\motor.obj
+COMPILER INVOKED BY: D:\Keil_51\C51\BIN\C51.EXE Drivers\motor.c OPTIMIZE(8,SPEED) BROWSE INCDIR(.\Common;.\Drivers) DEBU
+                    -G OBJECTEXTEND PRINT(.\Listings\motor.lst) TABS(2) OBJECT(.\Objects\motor.obj)
+
+line level    source
+
+   1          /*
+   2           * motor.c - L293D 双电机驱动
+   3           * 硬件连接(详见 Common/board_config.h):
+   4           *   通道 A: EN1=P1.4, IN1=P1.2, IN2=P1.3
+   5           *   通道 B: EN2=P1.5, IN3=P1.6, IN4=P1.7
+   6           * 调速方式: 定时器0 每 100us 中断一次, 对 EN 脚做软件 PWM(约 500Hz, 20 级)
+   7           */
+   8          
+   9          #include "board_config.h"
+  10          #include "motor.h"
+  11          
+  12          /* ---------- 左右轮到 L293D 通道的映射 ---------- */
+  13          #if (MOTOR_LEFT_CHANNEL == 0)
+  14            #define LEFT_EN     MOTOR_A_EN
+  15            #define LEFT_IN1    MOTOR_A_IN1
+  16            #define LEFT_IN2    MOTOR_A_IN2
+  17            #define RIGHT_EN    MOTOR_B_EN
+  18            #define RIGHT_IN1   MOTOR_B_IN3
+  19            #define RIGHT_IN2   MOTOR_B_IN4
+  20          #else
+                #define LEFT_EN     MOTOR_B_EN
+                #define LEFT_IN1    MOTOR_B_IN3
+                #define LEFT_IN2    MOTOR_B_IN4
+                #define RIGHT_EN    MOTOR_A_EN
+                #define RIGHT_IN1   MOTOR_A_IN1
+                #define RIGHT_IN2   MOTOR_A_IN2
+              #endif
+  28          
+  29          /* ---------- 方向定义 ---------- */
+  30          #define DIR_STOP      0
+  31          #define DIR_FORWARD   1
+  32          #define DIR_BACKWARD  2
+  33          
+  34          /* ---------- 定时器0 重装值(约 100us @ 11.0592MHz, 12T) ---------- */
+  35          #define T0_RELOAD_H   0xFF
+  36          #define T0_RELOAD_L   0xA4
+  37          
+  38          /* ---------- 模块内部状态 ---------- */
+  39          static unsigned char s_leftSpeed  = 100;          /* 设定速度 0~100 */
+  40          static unsigned char s_rightSpeed = 100;
+  41          static volatile unsigned char s_leftTicks  = 0;   /* 当前占空比 0~20, 中断与主循环共用 */
+  42          static volatile unsigned char s_rightTicks = 0;
+  43          static unsigned char s_pwmTick = 0;               /* PWM 计数 0~19, 仅中断使用 */
+  44          
+  45          /*
+  46           * 函数: Motor_SpeedToTicks
+  47           * 功能: 把 0~100 的速度百分比换算成 PWM 时间片数(0~PWM_STEPS)
+  48           */
+  49          static unsigned char Motor_SpeedToTicks(unsigned char percent)
+  50          {
+  51   1        if (percent > 100)
+  52   1        {
+  53   2          percent = 100;
+  54   2        }
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 2   
+
+  55   1        return (unsigned char)((unsigned int)percent * PWM_STEPS / 100);
+  56   1      }
+  57          
+  58          /*
+  59           * 函数: Motor_SetLeftDir
+  60           * 功能: 设置左轮方向(停止/正转/反转)
+  61           * 注意: 先停掉 EN 再改 IN, 避免换向瞬间电流冲击
+  62           */
+  63          static void Motor_SetLeftDir(unsigned char dir)
+  64          {
+  65   1        s_leftTicks = 0;
+  66   1        LEFT_EN = 0;
+  67   1      
+  68   1      #if (MOTOR_LEFT_INVERT)
+                if (dir == DIR_FORWARD)
+                {
+                  dir = DIR_BACKWARD;
+                }
+                else if (dir == DIR_BACKWARD)
+                {
+                  dir = DIR_FORWARD;
+                }
+              #endif
+  78   1      
+  79   1        switch (dir)
+  80   1        {
+  81   2        case DIR_FORWARD:
+  82   2          LEFT_IN1 = 1;
+  83   2          LEFT_IN2 = 0;
+  84   2          break;
+  85   2        case DIR_BACKWARD:
+  86   2          LEFT_IN1 = 0;
+  87   2          LEFT_IN2 = 1;
+  88   2          break;
+  89   2        default:
+  90   2          LEFT_IN1 = 0;
+  91   2          LEFT_IN2 = 0;
+  92   2          break;
+  93   2        }
+  94   1      }
+  95          
+  96          /*
+  97           * 函数: Motor_SetRightDir
+  98           * 功能: 设置右轮方向(停止/正转/反转)
+  99           */
+ 100          static void Motor_SetRightDir(unsigned char dir)
+ 101          {
+ 102   1        s_rightTicks = 0;
+ 103   1        RIGHT_EN = 0;
+ 104   1      
+ 105   1      #if (MOTOR_RIGHT_INVERT)
+                if (dir == DIR_FORWARD)
+                {
+                  dir = DIR_BACKWARD;
+                }
+                else if (dir == DIR_BACKWARD)
+                {
+                  dir = DIR_FORWARD;
+                }
+              #endif
+ 115   1      
+ 116   1        switch (dir)
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 3   
+
+ 117   1        {
+ 118   2        case DIR_FORWARD:
+ 119   2          RIGHT_IN1 = 1;
+ 120   2          RIGHT_IN2 = 0;
+ 121   2          break;
+ 122   2        case DIR_BACKWARD:
+ 123   2          RIGHT_IN1 = 0;
+ 124   2          RIGHT_IN2 = 1;
+ 125   2          break;
+ 126   2        default:
+ 127   2          RIGHT_IN1 = 0;
+ 128   2          RIGHT_IN2 = 0;
+ 129   2          break;
+ 130   2        }
+ 131   1      }
+ 132          
+ 133          /*
+ 134           * 函数: Motor_StartMove
+ 135           * 功能: 按当前设定的速度给左右轮装载 PWM 占空比
+ 136           */
+ 137          static void Motor_StartMove(void)
+ 138          {
+ 139   1        s_leftTicks  = Motor_SpeedToTicks(s_leftSpeed);
+ 140   1        s_rightTicks = Motor_SpeedToTicks(s_rightSpeed);
+ 141   1      }
+ 142          
+ 143          /*
+ 144           * 函数: Motor_Init
+ 145           * 功能: 初始化电机引脚为停止状态, 并启动 100us 定时中断(PWM)
+ 146           */
+ 147          void Motor_Init(void)
+ 148          {
+ 149   1        /* 上电先把电机置为停止 */
+ 150   1        LEFT_EN = 0;
+ 151   1        LEFT_IN1 = 0;
+ 152   1        LEFT_IN2 = 0;
+ 153   1        RIGHT_EN = 0;
+ 154   1        RIGHT_IN1 = 0;
+ 155   1        RIGHT_IN2 = 0;
+ 156   1      
+ 157   1        s_leftSpeed  = 100;
+ 158   1        s_rightSpeed = 100;
+ 159   1        s_leftTicks  = 0;
+ 160   1        s_rightTicks = 0;
+ 161   1        s_pwmTick    = 0;
+ 162   1      
+ 163   1        /* 定时器0: 模式1(16 位), 每约 100us 中断一次 */
+ 164   1        TMOD = (TMOD & 0xF0) | 0x01;
+ 165   1        TH0 = T0_RELOAD_H;
+ 166   1        TL0 = T0_RELOAD_L;
+ 167   1        ET0 = 1;
+ 168   1        EA  = 1;
+ 169   1        TR0 = 1;
+ 170   1      }
+ 171          
+ 172          /*
+ 173           * 函数: Motor_SetSpeed
+ 174           * 功能: 设置单侧电机速度并立即生效(可在运行中调用)
+ 175           * 参数: motor   - MOTOR_LEFT / MOTOR_RIGHT
+ 176           *       percent - 0~100
+ 177           */
+ 178          void Motor_SetSpeed(unsigned char motor, unsigned char percent)
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 4   
+
+ 179          {
+ 180   1        if (percent > 100)
+ 181   1        {
+ 182   2          percent = 100;
+ 183   2        }
+ 184   1      
+ 185   1        if (motor == MOTOR_LEFT)
+ 186   1        {
+ 187   2          s_leftSpeed = percent;
+ 188   2          s_leftTicks = Motor_SpeedToTicks(percent);
+ 189   2        }
+ 190   1        else
+ 191   1        {
+ 192   2          s_rightSpeed = percent;
+ 193   2          s_rightTicks = Motor_SpeedToTicks(percent);
+ 194   2        }
+ 195   1      }
+ 196          
+ 197          /*
+ 198           * 函数: Motor_Forward
+ 199           * 功能: 两轮正转, 小车前进
+ 200           */
+ 201          void Motor_Forward(void)
+ 202          {
+ 203   1        Motor_SetLeftDir(DIR_FORWARD);
+ 204   1        Motor_SetRightDir(DIR_FORWARD);
+ 205   1        Motor_StartMove();
+ 206   1      }
+ 207          
+ 208          /*
+ 209           * 函数: Motor_Backward
+ 210           * 功能: 两轮反转, 小车后退
+ 211           */
+ 212          void Motor_Backward(void)
+ 213          {
+ 214   1        Motor_SetLeftDir(DIR_BACKWARD);
+ 215   1        Motor_SetRightDir(DIR_BACKWARD);
+ 216   1        Motor_StartMove();
+ 217   1      }
+ 218          
+ 219          /*
+ 220           * 函数: Motor_TurnLeft
+ 221           * 功能: 左轮反转 + 右轮正转, 原地左转
+ 222           */
+ 223          void Motor_TurnLeft(void)
+ 224          {
+ 225   1        Motor_SetLeftDir(DIR_BACKWARD);
+ 226   1        Motor_SetRightDir(DIR_FORWARD);
+ 227   1        Motor_StartMove();
+ 228   1      }
+ 229          
+ 230          /*
+ 231           * 函数: Motor_TurnRight
+ 232           * 功能: 左轮正转 + 右轮反转, 原地右转
+ 233           */
+ 234          void Motor_TurnRight(void)
+ 235          {
+ 236   1        Motor_SetLeftDir(DIR_FORWARD);
+ 237   1        Motor_SetRightDir(DIR_BACKWARD);
+ 238   1        Motor_StartMove();
+ 239   1      }
+ 240          
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 5   
+
+ 241          /*
+ 242           * 函数: Motor_Stop
+ 243           * 功能: 停止电机(关闭 EN, 自由滑行)
+ 244           */
+ 245          void Motor_Stop(void)
+ 246          {
+ 247   1        Motor_SetLeftDir(DIR_STOP);
+ 248   1        Motor_SetRightDir(DIR_STOP);
+ 249   1        s_leftTicks  = 0;
+ 250   1        s_rightTicks = 0;
+ 251   1      }
+ 252          
+ 253          /*
+ 254           * 函数: Motor_Brake
+ 255           * 功能: 刹车(两输出同时拉高, 电机绕组短接制动)
+ 256           */
+ 257          void Motor_Brake(void)
+ 258          {
+ 259   1        s_leftTicks  = PWM_STEPS;
+ 260   1        s_rightTicks = PWM_STEPS;
+ 261   1        LEFT_IN1  = 1;
+ 262   1        LEFT_IN2  = 1;
+ 263   1        RIGHT_IN1 = 1;
+ 264   1        RIGHT_IN2 = 1;
+ 265   1      }
+ 266          
+ 267          /*
+ 268           * 函数: Timer0_ISR
+ 269           * 功能: 定时器0 中断, 每 100us 执行一次, 产生左右两路软件 PWM
+ 270           */
+ 271          void Timer0_ISR(void) interrupt 1
+ 272          {
+ 273   1        TH0 = T0_RELOAD_H;
+ 274   1        TL0 = T0_RELOAD_L;
+ 275   1      
+ 276   1        s_pwmTick++;
+ 277   1        if (s_pwmTick >= PWM_STEPS)
+ 278   1        {
+ 279   2          s_pwmTick = 0;
+ 280   2        }
+ 281   1      
+ 282   1        if (s_pwmTick < s_leftTicks)
+ 283   1        {
+ 284   2          LEFT_EN = 1;
+ 285   2        }
+ 286   1        else
+ 287   1        {
+ 288   2          LEFT_EN = 0;
+ 289   2        }
+ 290   1      
+ 291   1        if (s_pwmTick < s_rightTicks)
+ 292   1        {
+ 293   2          RIGHT_EN = 1;
+ 294   2        }
+ 295   1        else
+ 296   1        {
+ 297   2          RIGHT_EN = 0;
+ 298   2        }
+ 299   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 6   
+
+   CODE SIZE        =    298    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =      5    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

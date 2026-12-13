@@ -1,34 +1,54 @@
-#include <REGX52.H>
-
 /*
- * 点灯测试程序 (VS Code 编辑, Keil 查看)
- * 芯片: AT89C52 / STC89C52 等 8051
- * 现象: P2 口 8 个 LED 每约 0.5 秒 全亮 / 全灭 交替
- * 说明: 常见开发板 LED 接在 P2 口, 低电平点亮
+ * main.c - 电机驱动测试程序
+ * 现象(小车架空时):
+ *   前进 1.5s -> 刹车 0.3s -> 停 ->
+ *   后退 1.5s -> 停 ->
+ *   原地左转 0.8s -> 停 -> 原地右转 0.8s -> 停 ->
+ *   半速前进 1.2s -> 全速前进 1.2s -> 停 1s, 循环
+ * 注意: 第一次测试请把小车架空, 电源用底盘电池(7.2V), 防止冲下桌面
  */
 
-void Delay500ms(void)		// 约 500ms 延时 @ 12.000MHz 晶振
-{
-	unsigned char i, j, k;
-	i = 4;
-	j = 129;
-	k = 119;
-	do
-	{
-		do
-		{
-			while (--k);
-		} while (--j);
-	} while (--i);
-}
+#include "motor.h"
+#include "delay.h"
 
 void main(void)
 {
+	Motor_Init();			/* 初始化电机与 PWM, 上电默认停止 */
+
 	while (1)
 	{
-		P2 = 0x00;		// 输出低电平, LED 全亮
-		Delay500ms();
-		P2 = 0xFF;		// 输出高电平, LED 全灭
-		Delay500ms();
+		Motor_Forward();	/* 前进 */
+		Delay_ms(1500);
+		Motor_Brake();		/* 刹车演示 */
+		Delay_ms(300);
+		Motor_Stop();
+		Delay_ms(200);
+
+		Motor_Backward();	/* 后退 */
+		Delay_ms(1500);
+		Motor_Stop();
+		Delay_ms(500);
+
+		Motor_TurnLeft();	/* 原地左转 */
+		Delay_ms(800);
+		Motor_Stop();
+		Delay_ms(500);
+
+		Motor_TurnRight();	/* 原地右转 */
+		Delay_ms(800);
+		Motor_Stop();
+		Delay_ms(500);
+
+		/* 调速演示: 半速 -> 全速 */
+		Motor_SetSpeed(MOTOR_LEFT, 50);
+		Motor_SetSpeed(MOTOR_RIGHT, 50);
+		Motor_Forward();
+		Delay_ms(1200);
+
+		Motor_SetSpeed(MOTOR_LEFT, 100);
+		Motor_SetSpeed(MOTOR_RIGHT, 100);
+		Delay_ms(1200);
+		Motor_Stop();
+		Delay_ms(1000);
 	}
 }
