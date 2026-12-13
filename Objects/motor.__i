@@ -1,0 +1,1 @@
+"Drivers\motor.c" OPTIMIZE (8,SPEED) BROWSE INCDIR(.\Common;.\Drivers) DEBUG OBJECTEXTEND PRINT(.\Listings\motor.lst) TABS (2) OBJECT(.\Objects\motor.obj)

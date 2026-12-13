@@ -12,6 +12,15 @@ virtualFolder:
       files:
         - path: main.c
       folders: []
+    - name: Common
+      files:
+        - path: Common/delay.c
+      folders: []
+    - name: Drivers
+      files:
+        - path: Drivers/ir.c
+        - path: Drivers/motor.c
+      folders: []
 dependenceList: []
 outDir: build
 miscInfo:
@@ -22,6 +31,8 @@ targets:
       defineList: []
       incList:
         - D:/Keil_51/C51/INC/Atmel
+        - Common
+        - Drivers
       libList: []
     excludeList: []
     settings:

@@ -79,12 +79,12 @@ static void Motor_SetLeftDir(unsigned char dir)
 	switch (dir)
 	{
 	case DIR_FORWARD:
-		LEFT_IN1 = 1;
-		LEFT_IN2 = 0;
+		LEFT_IN1 = LEFT_FWD_IN1;
+		LEFT_IN2 = LEFT_FWD_IN2;
 		break;
 	case DIR_BACKWARD:
-		LEFT_IN1 = 0;
-		LEFT_IN2 = 1;
+		LEFT_IN1 = !LEFT_FWD_IN1;
+		LEFT_IN2 = !LEFT_FWD_IN2;
 		break;
 	default:
 		LEFT_IN1 = 0;
@@ -116,12 +116,12 @@ static void Motor_SetRightDir(unsigned char dir)
 	switch (dir)
 	{
 	case DIR_FORWARD:
-		RIGHT_IN1 = 1;
-		RIGHT_IN2 = 0;
+		RIGHT_IN1 = RIGHT_FWD_IN1;
+		RIGHT_IN2 = RIGHT_FWD_IN2;
 		break;
 	case DIR_BACKWARD:
-		RIGHT_IN1 = 0;
-		RIGHT_IN2 = 1;
+		RIGHT_IN1 = !RIGHT_FWD_IN1;
+		RIGHT_IN2 = !RIGHT_FWD_IN2;
 		break;
 	default:
 		RIGHT_IN1 = 0;

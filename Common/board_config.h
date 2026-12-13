@@ -39,4 +39,24 @@ sbit MOTOR_B_IN4 = P1 ^ 7;
 #define MOTOR_LEFT_INVERT   0
 #define MOTOR_RIGHT_INVERT  0
 
+/* ---------- 前进方向的电平(来自厂家参考程序) ----------
+ * 左轮: IN1(P1.2)=0, IN2(P1.3)=1 为前进
+ * 右轮: IN3(P1.6)=1, IN4(P1.7)=0 为前进
+ * 后退方向自动取反
+ */
+#define LEFT_FWD_IN1    0
+#define LEFT_FWD_IN2    1
+#define RIGHT_FWD_IN1   1
+#define RIGHT_FWD_IN2   0
+
+/* ---------- 板载流水灯(P1 口, 低电平点亮) ----------
+ * 注意: P1.2~P1.7 同时是电机方向控制线, 点灯测试时不要用它们
+ */
+sbit LED_L1 = P1 ^ 0;
+sbit LED_L2 = P1 ^ 1;
+
+/* ---------- 红外接收头 IR1838 ----------
+ * 输出接 P3.2(INT0); 用遥控时必须拔掉底盘 J5 的 OUT1 -> P3.2 杜邦线
+ */
+
 #endif

@@ -1,4 +1,4 @@
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 1   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:57:03 PAGE 1   
 
 
 C51 COMPILER V9.54, COMPILATION OF MODULE MOTOR
@@ -62,7 +62,7 @@ line level    source
   52   1        {
   53   2          percent = 100;
   54   2        }
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 2   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:57:03 PAGE 2   
 
   55   1        return (unsigned char)((unsigned int)percent * PWM_STEPS / 100);
   56   1      }
@@ -91,12 +91,12 @@ line level    source
   79   1        switch (dir)
   80   1        {
   81   2        case DIR_FORWARD:
-  82   2          LEFT_IN1 = 1;
-  83   2          LEFT_IN2 = 0;
+  82   2          LEFT_IN1 = LEFT_FWD_IN1;
+  83   2          LEFT_IN2 = LEFT_FWD_IN2;
   84   2          break;
   85   2        case DIR_BACKWARD:
-  86   2          LEFT_IN1 = 0;
-  87   2          LEFT_IN2 = 1;
+  86   2          LEFT_IN1 = !LEFT_FWD_IN1;
+  87   2          LEFT_IN2 = !LEFT_FWD_IN2;
   88   2          break;
   89   2        default:
   90   2          LEFT_IN1 = 0;
@@ -126,16 +126,16 @@ line level    source
               #endif
  115   1      
  116   1        switch (dir)
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 3   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:57:03 PAGE 3   
 
  117   1        {
  118   2        case DIR_FORWARD:
- 119   2          RIGHT_IN1 = 1;
- 120   2          RIGHT_IN2 = 0;
+ 119   2          RIGHT_IN1 = RIGHT_FWD_IN1;
+ 120   2          RIGHT_IN2 = RIGHT_FWD_IN2;
  121   2          break;
  122   2        case DIR_BACKWARD:
- 123   2          RIGHT_IN1 = 0;
- 124   2          RIGHT_IN2 = 1;
+ 123   2          RIGHT_IN1 = !RIGHT_FWD_IN1;
+ 124   2          RIGHT_IN2 = !RIGHT_FWD_IN2;
  125   2          break;
  126   2        default:
  127   2          RIGHT_IN1 = 0;
@@ -190,7 +190,7 @@ line level    source
  176           *       percent - 0~100
  177           */
  178          void Motor_SetSpeed(unsigned char motor, unsigned char percent)
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 4   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:57:03 PAGE 4   
 
  179          {
  180   1        if (percent > 100)
@@ -254,7 +254,7 @@ line level    source
  238   1        Motor_StartMove();
  239   1      }
  240          
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 5   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:57:03 PAGE 5   
 
  241          /*
  242           * º¯Êý: Motor_Stop
@@ -318,7 +318,7 @@ line level    source
 
 
 MODULE INFORMATION:   STATIC OVERLAYABLE
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:23:41 PAGE 6   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 14:57:03 PAGE 6   
 
    CODE SIZE        =    298    ----
    CONSTANT SIZE    =   ----    ----
