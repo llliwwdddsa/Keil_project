@@ -28,10 +28,10 @@ void Motor_Forward(void);
 /* 两轮反转, 小车后退 */
 void Motor_Backward(void);
 
-/* 左轮反转 + 右轮正转, 原地左转 */
+/* 左转: 左轮停止, 右轮按 MOTOR_TURN_SPEED 前进(平缓转弯) */
 void Motor_TurnLeft(void);
 
-/* 左轮正转 + 右轮反转, 原地右转 */
+/* 右转: 右轮停止, 左轮按 MOTOR_TURN_SPEED 前进(平缓转弯) */
 void Motor_TurnRight(void);
 
 /* 停止: 关闭 EN, 电机自由滑行 */

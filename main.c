@@ -1,82 +1,119 @@
 /*
- * main.c - 红外遥控小车
- * 按键(配套 Car MP3 NEC 遥控器):
- *   2 前进 / 8 后退 / 4 原地左转 / 6 原地右转 / 5 停止
- *   1 低速(50%) / 3 全速(100%) / 0 刹车
- * 调试提示:
- *   - 上电后 L1 闪两下, 说明程序在运行
- *   - 每收到一帧有效遥控信号, L1 翻转一次, 用来判断接收是否正常
+ * main.c - 蓝牙遥控小车
+ * 蓝牙模块(HC-05/HC-06)接线:
+ *   模块 VCC -> VCC, GND -> GND
+ *   模块 TXD -> P3.0(单片机 RXD), 模块 RXD -> P3.1(单片机 TXD)
+ *
+ * 命令(单字符, 用蓝牙串口助手发送, 大小写均可):
+ *   Q 前进   H 后退   Z 左转   Y 右转   S 停止
+ *   另外: + 加速   - 减速   X 刹车(可选)
+ *
+ * 指示灯(流水灯模块, 低电平点亮):
+ *   Q: L1 亮       H: L1 灭
+ *   Z: L2 亮       Y: L2 灭
+ *   S: L1、L2 全灭
+ * 说明: P1.2~P1.7 是电机方向线, 不能拿来当指示灯
+ *
  * 注意:
- *   1. 做遥控实验必须拔掉底盘 J5 上 OUT1 -> P3.2 的杜邦线
- *   2. 第一次测试先把小车架空; 电源用底盘 7.2V 电池(USB 带不动电机)
- *   3. 按键是"持续行驶", 按 5 停止
+ *   1. 蓝牙控制时不要插 USB: 板载 CH340 和蓝牙模块都接在 P3.0/P3.1, 会抢线
+ *   2. 烧录程序前先拔掉蓝牙模块的 TXD 线, 避免干扰下载
+ *   3. 第一次测试先把小车架空
  */
 
 #include "board_config.h"
 #include "motor.h"
 #include "delay.h"
-#include "ir.h"
+#include "uart.h"
+
+static unsigned char s_speed = 100;     /* 当前速度 30~100 */
+
+/*
+ * 函数: BT_SetSpeed
+ * 功能: 调整速度并立即生效(范围 30~100)
+ */
+static void BT_SetSpeed(unsigned char speed)
+{
+	if (speed > 100)
+	{
+		speed = 100;
+	}
+	if (speed < 30)
+	{
+		speed = 30;
+	}
+
+	s_speed = speed;
+	Motor_SetSpeed(MOTOR_LEFT, s_speed);
+	Motor_SetSpeed(MOTOR_RIGHT, s_speed);
+}
+
+/*
+ * 函数: BT_Command
+ * 功能: 执行一条遥控命令, 并更新指示灯
+ */
+static void BT_Command(unsigned char cmd)
+{
+	switch (cmd)
+	{
+	case 'Q':
+	case 'q':                       /* 前进: L1 亮 */
+		LED_L1 = 0;
+		Motor_Forward();
+		break;
+	case 'H':
+	case 'h':                       /* 后退: L1 灭 */
+		LED_L1 = 1;
+		Motor_Backward();
+		break;
+	case 'Z':
+	case 'z':                       /* 左转: L2 亮 */
+		LED_L2 = 0;
+		Motor_TurnLeft();
+		break;
+	case 'Y':
+	case 'y':                       /* 右转: L2 灭 */
+		LED_L2 = 1;
+		Motor_TurnRight();
+		break;
+	case 'S':
+	case 's':                       /* 停止: 两灯全灭 */
+		LED_L1 = 1;
+		LED_L2 = 1;
+		Motor_Stop();
+		break;
+	case '+':                       /* 加速 */
+		BT_SetSpeed(s_speed + 10);
+		break;
+	case '-':                       /* 减速 */
+		BT_SetSpeed(s_speed - 10);
+		break;
+	case 'X':
+	case 'x':                       /* 刹车 */
+		Motor_Brake();
+		break;
+	default:
+		break;
+	}
+}
 
 void main(void)
 {
-	unsigned char key;
+	unsigned char byte;
 
 	/* 上电先关灯(流水灯低电平点亮) */
 	LED_L1 = 1;
 	LED_L2 = 1;
 
-	Motor_Init();			/* 电机停转, 启动 PWM */
-	Delay_ms(50);			/* 等红外接收头稳定 */
-	IR_Init();
-
-	/* 启动提示: L1 闪两下, 表示程序已运行 */
-	LED_L1 = 0;
-	Delay_ms(120);
-	LED_L1 = 1;
-	Delay_ms(120);
-	LED_L1 = 0;
-	Delay_ms(120);
-	LED_L1 = 1;
+	Motor_Init();               /* 电机停转, 启动 PWM */
+	BT_SetSpeed(100);           /* 默认全速 */
+	Delay_ms(50);               /* 上电稳定延时 */
+	UART_Init();                /* 9600 波特率, 开接收中断 */
 
 	while (1)
 	{
-		key = IR_GetKey();
-
-		if (key != 0)
+		while (UART_GetByte(&byte))
 		{
-			LED_L1 = !LED_L1;	/* 收到有效遥控帧的提示 */
-		}
-
-		switch (key)
-		{
-		case IR_KEY_2:		/* 前进 */
-			Motor_Forward();
-			break;
-		case IR_KEY_8:		/* 后退 */
-			Motor_Backward();
-			break;
-		case IR_KEY_4:		/* 原地左转 */
-			Motor_TurnLeft();
-			break;
-		case IR_KEY_6:		/* 原地右转 */
-			Motor_TurnRight();
-			break;
-		case IR_KEY_5:		/* 停止(滑行) */
-			Motor_Stop();
-			break;
-		case IR_KEY_0:		/* 刹车 */
-			Motor_Brake();
-			break;
-		case IR_KEY_1:		/* 低速 50% */
-			Motor_SetSpeed(MOTOR_LEFT, 50);
-			Motor_SetSpeed(MOTOR_RIGHT, 50);
-			break;
-		case IR_KEY_3:		/* 全速 100% */
-			Motor_SetSpeed(MOTOR_LEFT, 100);
-			Motor_SetSpeed(MOTOR_RIGHT, 100);
-			break;
-		default:
-			break;
+			BT_Command(byte);
 		}
 	}
 }

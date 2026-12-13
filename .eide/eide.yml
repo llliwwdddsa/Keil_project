@@ -18,7 +18,7 @@ virtualFolder:
       folders: []
     - name: Drivers
       files:
-        - path: Drivers/ir.c
+        - path: Drivers/uart.c
         - path: Drivers/motor.c
       folders: []
 dependenceList: []

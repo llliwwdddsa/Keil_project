@@ -384,9 +384,9 @@
           <GroupName>Drivers</GroupName>
           <Files>
             <File>
-              <FileName>ir.c</FileName>
+              <FileName>uart.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\Drivers\ir.c</FilePath>
+              <FilePath>.\Drivers\uart.c</FilePath>
             </File>
             <File>
               <FileName>motor.c</FileName>
