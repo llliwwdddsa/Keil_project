@@ -1,4 +1,4 @@
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 15:49:07 PAGE 1   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 16:24:43 PAGE 1   
 
 
 C51 COMPILER V9.54, COMPILATION OF MODULE MOTOR
@@ -62,7 +62,7 @@ line level    source
   52   1        {
   53   2          percent = 100;
   54   2        }
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 15:49:07 PAGE 2   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 16:24:43 PAGE 2   
 
   55   1        return (unsigned char)((unsigned int)percent * PWM_STEPS / 100);
   56   1      }
@@ -126,7 +126,7 @@ line level    source
               #endif
  115   1      
  116   1        switch (dir)
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 15:49:07 PAGE 3   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 16:24:43 PAGE 3   
 
  117   1        {
  118   2        case DIR_FORWARD:
@@ -190,7 +190,7 @@ line level    source
  176           *       percent - 0~100
  177           */
  178          void Motor_SetSpeed(unsigned char motor, unsigned char percent)
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 15:49:07 PAGE 4   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 16:24:43 PAGE 4   
 
  179          {
  180   1        if (percent > 100)
@@ -232,99 +232,72 @@ line level    source
  216   1        Motor_StartMove();
  217   1      }
  218          
- 219          /*
- 220           * 函数: Motor_TurnLeft
- 221           * 功能: 左转: 左轮停止, 右轮以转向速度前进
- 222           * 说明: 内侧轮停转、外侧轮慢速, 转弯平缓, 不会原地打转
+ 219          
+ 220          /*
+ 221           * 函数: Motor_Stop
+ 222           * 功能: 停止电机(关闭 EN, 自由滑行)
  223           */
- 224          void Motor_TurnLeft(void)
+ 224          void Motor_Stop(void)
  225          {
  226   1        Motor_SetLeftDir(DIR_STOP);
- 227   1        Motor_SetRightDir(DIR_FORWARD);
+ 227   1        Motor_SetRightDir(DIR_STOP);
  228   1        s_leftTicks  = 0;
- 229   1        s_rightTicks = Motor_SpeedToTicks(MOTOR_TURN_SPEED);
+ 229   1        s_rightTicks = 0;
  230   1      }
  231          
  232          /*
- 233           * 函数: Motor_TurnRight
- 234           * 功能: 右转: 右轮停止, 左轮以转向速度前进
- 235           * 说明: 内侧轮停转、外侧轮慢速, 转弯平缓, 不会原地打转
- 236           */
- 237          void Motor_TurnRight(void)
- 238          {
- 239   1        Motor_SetLeftDir(DIR_FORWARD);
- 240   1        Motor_SetRightDir(DIR_STOP);
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 15:49:07 PAGE 5   
+ 233           * 函数: Motor_Brake
+ 234           * 功能: 刹车(两输出同时拉高, 电机绕组短接制动)
+ 235           */
+ 236          void Motor_Brake(void)
+ 237          {
+ 238   1        s_leftTicks  = PWM_STEPS;
+ 239   1        s_rightTicks = PWM_STEPS;
+ 240   1        LEFT_IN1  = 1;
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 16:24:43 PAGE 5   
 
- 241   1        s_leftTicks  = Motor_SpeedToTicks(MOTOR_TURN_SPEED);
- 242   1        s_rightTicks = 0;
- 243   1      }
- 244          
- 245          /*
- 246           * 函数: Motor_Stop
- 247           * 功能: 停止电机(关闭 EN, 自由滑行)
- 248           */
- 249          void Motor_Stop(void)
- 250          {
- 251   1        Motor_SetLeftDir(DIR_STOP);
- 252   1        Motor_SetRightDir(DIR_STOP);
- 253   1        s_leftTicks  = 0;
- 254   1        s_rightTicks = 0;
- 255   1      }
- 256          
- 257          /*
- 258           * 函数: Motor_Brake
- 259           * 功能: 刹车(两输出同时拉高, 电机绕组短接制动)
- 260           */
- 261          void Motor_Brake(void)
- 262          {
- 263   1        s_leftTicks  = PWM_STEPS;
- 264   1        s_rightTicks = PWM_STEPS;
- 265   1        LEFT_IN1  = 1;
- 266   1        LEFT_IN2  = 1;
- 267   1        RIGHT_IN1 = 1;
- 268   1        RIGHT_IN2 = 1;
- 269   1      }
- 270          
- 271          /*
- 272           * 函数: Timer0_ISR
- 273           * 功能: 定时器0 中断, 每 100us 执行一次, 产生左右两路软件 PWM
- 274           */
- 275          void Timer0_ISR(void) interrupt 1
- 276          {
- 277   1        TH0 = T0_RELOAD_H;
- 278   1        TL0 = T0_RELOAD_L;
- 279   1      
- 280   1        s_pwmTick++;
- 281   1        if (s_pwmTick >= PWM_STEPS)
- 282   1        {
- 283   2          s_pwmTick = 0;
- 284   2        }
- 285   1      
- 286   1        if (s_pwmTick < s_leftTicks)
- 287   1        {
- 288   2          LEFT_EN = 1;
- 289   2        }
- 290   1        else
- 291   1        {
- 292   2          LEFT_EN = 0;
- 293   2        }
- 294   1      
- 295   1        if (s_pwmTick < s_rightTicks)
- 296   1        {
- 297   2          RIGHT_EN = 1;
- 298   2        }
- 299   1        else
- 300   1        {
- 301   2          RIGHT_EN = 0;
- 302   2        }
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 15:49:07 PAGE 6   
-
- 303   1      }
+ 241   1        LEFT_IN2  = 1;
+ 242   1        RIGHT_IN1 = 1;
+ 243   1        RIGHT_IN2 = 1;
+ 244   1      }
+ 245          
+ 246          /*
+ 247           * 函数: Timer0_ISR
+ 248           * 功能: 定时器0 中断, 每 100us 执行一次, 产生左右两路软件 PWM
+ 249           */
+ 250          void Timer0_ISR(void) interrupt 1
+ 251          {
+ 252   1        TH0 = T0_RELOAD_H;
+ 253   1        TL0 = T0_RELOAD_L;
+ 254   1      
+ 255   1        s_pwmTick++;
+ 256   1        if (s_pwmTick >= PWM_STEPS)
+ 257   1        {
+ 258   2          s_pwmTick = 0;
+ 259   2        }
+ 260   1      
+ 261   1        if (s_pwmTick < s_leftTicks)
+ 262   1        {
+ 263   2          LEFT_EN = 1;
+ 264   2        }
+ 265   1        else
+ 266   1        {
+ 267   2          LEFT_EN = 0;
+ 268   2        }
+ 269   1      
+ 270   1        if (s_pwmTick < s_rightTicks)
+ 271   1        {
+ 272   2          RIGHT_EN = 1;
+ 273   2        }
+ 274   1        else
+ 275   1        {
+ 276   2          RIGHT_EN = 0;
+ 277   2        }
+ 278   1      }
 
 
 MODULE INFORMATION:   STATIC OVERLAYABLE
-   CODE SIZE        =    314    ----
+   CODE SIZE        =    274    ----
    CONSTANT SIZE    =   ----    ----
    XDATA SIZE       =   ----    ----
    PDATA SIZE       =   ----    ----

@@ -1,4 +1,4 @@
-C51 COMPILER V9.54   MAIN                                                                  12/13/2026 15:56:52 PAGE 1   
+C51 COMPILER V9.54   MAIN                                                                  12/13/2026 16:24:43 PAGE 1   
 
 
 C51 COMPILER V9.54, COMPILATION OF MODULE MAIN
@@ -9,136 +9,210 @@ COMPILER INVOKED BY: D:\Keil_51\C51\BIN\C51.EXE main.c OPTIMIZE(8,SPEED) BROWSE 
 line level    source
 
    1          /*
-   2           * main.c - 蓝牙遥控小车
+   2           * main.c - 蓝牙遥控小车(差速转向)
    3           * 蓝牙模块(HC-05/HC-06)接线:
    4           *   模块 VCC -> VCC, GND -> GND
    5           *   模块 TXD -> P3.0(单片机 RXD), 模块 RXD -> P3.1(单片机 TXD)
    6           *
-   7           * 命令(单字符, 用蓝牙串口助手发送, 大小写均可):
-   8           *   Q 前进   H 后退   Z 左转   Y 右转   S 停止
-   9           *   另外: + 加速   - 减速   X 刹车(可选)
+   7           * 命令(单字符, 大小写均可):
+   8           *   Q 前进 / H 后退 / Z 左转 / Y 右转 / S 停止
+   9           *   + 加速 / - 减速 / X 刹车
   10           *
-  11           * 指示灯(流水灯模块, 低电平点亮):
-  12           *   Q: L1 亮       H: L1 灭
-  13           *   Z: L2 亮       Y: L2 灭
-  14           *   S: L1、L2 全灭
-  15           * 说明: P1.2~P1.7 是电机方向线, 不能拿来当指示灯
+  11           * 控制逻辑(差速转向):
+  12           *   - Q / H 决定前进还是后退, 并把两侧轮速恢复成当前设定速度
+  13           *   - 行驶中按 Z: 左轮降为 MOTOR_STEER_PERCENT% 速度, 右轮不变 -> 边前进边左弯
+  14           *   - 行驶中按 Y: 右轮降速, 左轮不变 -> 边前进边右弯
+  15           *   - 左右键不改变前进/后退方向; 再按 Q 或 H 恢复直行
   16           *
-  17           * 注意:
-  18           *   1. 蓝牙控制时不要插 USB: 板载 CH340 和蓝牙模块都接在 P3.0/P3.1, 会抢线
-  19           *   2. 烧录程序前先拔掉蓝牙模块的 TXD 线, 避免干扰下载
-  20           *   3. 第一次测试先把小车架空
-  21           */
-  22          
-  23          #include "board_config.h"
-  24          #include "motor.h"
-  25          #include "delay.h"
-  26          #include "uart.h"
-  27          
-  28          static unsigned char s_speed = 100;     /* 当前速度 30~100 */
-  29          
-  30          /*
-  31           * 函数: BT_SetSpeed
-  32           * 功能: 调整速度并立即生效(范围 30~100)
-  33           */
-  34          static void BT_SetSpeed(unsigned char speed)
-  35          {
-  36   1        if (speed > 100)
-  37   1        {
-  38   2          speed = 100;
-  39   2        }
-  40   1        if (speed < 30)
-  41   1        {
-  42   2          speed = 30;
-  43   2        }
-  44   1      
-  45   1        s_speed = speed;
-  46   1        Motor_SetSpeed(MOTOR_LEFT, s_speed);
-  47   1        Motor_SetSpeed(MOTOR_RIGHT, s_speed);
-  48   1      }
-  49          
-  50          /*
-  51           * 函数: BT_Command
-  52           * 功能: 执行一条遥控命令, 并更新指示灯
-  53           */
-  54          static void BT_Command(unsigned char cmd)
-C51 COMPILER V9.54   MAIN                                                                  12/13/2026 15:56:52 PAGE 2   
+  17           * 指示灯(流水灯模块, 低电平点亮):
+  18           *   Q: L1 亮 / H: L1 灭 / Z: L2 亮 / Y: L2 灭 / S: 两灯全灭
+  19           *   说明: P1.2~P1.7 是电机方向线, 不能拿来做指示灯
+  20           *
+  21           * 注意:
+  22           *   1. 蓝牙控制时不要插 USB(CH340 与蓝牙模块都接在 P3.0/P3.1)
+  23           *   2. 烧录前先拔掉蓝牙模块的 TXD 线
+  24           *   3. 第一次测试先把小车架空
+  25           */
+  26          
+  27          #include "board_config.h"
+  28          #include "motor.h"
+  29          #include "delay.h"
+  30          #include "uart.h"
+  31          
+  32          /* 行驶方向 */
+  33          #define DRIVE_STOP      0
+  34          #define DRIVE_FORWARD   1
+  35          #define DRIVE_BACKWARD  2
+  36          
+  37          /* 转向状态 */
+  38          #define STEER_STRAIGHT  0
+  39          #define STEER_LEFT      1
+  40          #define STEER_RIGHT     2
+  41          
+  42          static unsigned char s_drive = DRIVE_STOP;     /* 当前前进/后退状态 */
+  43          static unsigned char s_steer = STEER_STRAIGHT; /* 当前转向状态 */
+  44          static unsigned char s_speed = 100;            /* 基础速度 30~100 */
+  45          
+  46          /*
+  47           * 函数: AGV_Apply
+  48           * 功能: 按"行驶方向 + 转向状态 + 基础速度"刷新两侧轮速和方向
+  49           * 说明: 差速转向只改变内侧轮速度, 不改变前进/后退方向
+  50           */
+  51          static void AGV_Apply(void)
+  52          {
+  53   1        unsigned char innerSpeed;
+  54   1        unsigned char leftSpeed;
+C51 COMPILER V9.54   MAIN                                                                  12/13/2026 16:24:43 PAGE 2   
 
-  55          {
-  56   1        switch (cmd)
-  57   1        {
-  58   2        case 'Q':
-  59   2        case 'q':                       /* 前进: L1 亮 */
-  60   2          LED_L1 = 0;
-  61   2          Motor_Forward();
-  62   2          break;
-  63   2        case 'H':
-  64   2        case 'h':                       /* 后退: L1 灭 */
-  65   2          LED_L1 = 1;
-  66   2          Motor_Backward();
-  67   2          break;
-  68   2        case 'Z':
-  69   2        case 'z':                       /* 左转: L2 亮 */
-  70   2          LED_L2 = 0;
-  71   2          Motor_TurnLeft();
-  72   2          break;
-  73   2        case 'Y':
-  74   2        case 'y':                       /* 右转: L2 灭 */
-  75   2          LED_L2 = 1;
-  76   2          Motor_TurnRight();
-  77   2          break;
-  78   2        case 'S':
-  79   2        case 's':                       /* 停止: 两灯全灭 */
-  80   2          LED_L1 = 1;
-  81   2          LED_L2 = 1;
-  82   2          Motor_Stop();
-  83   2          break;
-  84   2        case '+':                       /* 加速 */
-  85   2          BT_SetSpeed(s_speed + 10);
-  86   2          break;
-  87   2        case '-':                       /* 减速 */
-  88   2          BT_SetSpeed(s_speed - 10);
-  89   2          break;
-  90   2        case 'X':
-  91   2        case 'x':                       /* 刹车 */
-  92   2          Motor_Brake();
-  93   2          break;
-  94   2        default:
-  95   2          break;
-  96   2        }
-  97   1      }
-  98          
-  99          void main(void)
- 100          {
- 101   1        unsigned char byte;
- 102   1      
- 103   1        /* 上电先关灯(流水灯低电平点亮) */
- 104   1        LED_L1 = 1;
- 105   1        LED_L2 = 1;
- 106   1      
- 107   1        Motor_Init();               /* 电机停转, 启动 PWM */
- 108   1        BT_SetSpeed(100);           /* 默认全速 */
- 109   1        Delay_ms(50);               /* 上电稳定延时 */
- 110   1        UART_Init();                /* 9600 波特率, 开接收中断 */
- 111   1      
- 112   1        while (1)
- 113   1        {
- 114   2          while (UART_GetByte(&byte))
- 115   2          {
- 116   3            BT_Command(byte);
-C51 COMPILER V9.54   MAIN                                                                  12/13/2026 15:56:52 PAGE 3   
+  55   1        unsigned char rightSpeed;
+  56   1      
+  57   1        leftSpeed  = s_speed;
+  58   1        rightSpeed = s_speed;
+  59   1      
+  60   1        /* 内侧轮降速: 速度 = 基础速度 * MOTOR_STEER_PERCENT / 100 */
+  61   1        innerSpeed = (unsigned char)((unsigned int)s_speed * MOTOR_STEER_PERCENT / 100);
+  62   1      
+  63   1        if (s_steer == STEER_LEFT)
+  64   1        {
+  65   2          leftSpeed = innerSpeed;
+  66   2        }
+  67   1        else if (s_steer == STEER_RIGHT)
+  68   1        {
+  69   2          rightSpeed = innerSpeed;
+  70   2        }
+  71   1      
+  72   1        Motor_SetSpeed(MOTOR_LEFT, leftSpeed);
+  73   1        Motor_SetSpeed(MOTOR_RIGHT, rightSpeed);
+  74   1      
+  75   1        if (s_drive == DRIVE_FORWARD)
+  76   1        {
+  77   2          Motor_Forward();
+  78   2        }
+  79   1        else if (s_drive == DRIVE_BACKWARD)
+  80   1        {
+  81   2          Motor_Backward();
+  82   2        }
+  83   1        else
+  84   1        {
+  85   2          Motor_Stop();
+  86   2        }
+  87   1      }
+  88          
+  89          /*
+  90           * 函数: BT_SetSpeed
+  91           * 功能: 调整基础速度(范围 30~100), 立即生效
+  92           */
+  93          static void BT_SetSpeed(unsigned char speed)
+  94          {
+  95   1        if (speed > 100)
+  96   1        {
+  97   2          speed = 100;
+  98   2        }
+  99   1        if (speed < 30)
+ 100   1        {
+ 101   2          speed = 30;
+ 102   2        }
+ 103   1      
+ 104   1        s_speed = speed;
+ 105   1        AGV_Apply();
+ 106   1      }
+ 107          
+ 108          /*
+ 109           * 函数: BT_Command
+ 110           * 功能: 执行一条遥控命令, 并更新指示灯
+ 111           */
+ 112          static void BT_Command(unsigned char cmd)
+ 113          {
+ 114   1        switch (cmd)
+ 115   1        {
+ 116   2        case 'Q':
+C51 COMPILER V9.54   MAIN                                                                  12/13/2026 16:24:43 PAGE 3   
 
- 117   3          }
- 118   2        }
- 119   1      }
+ 117   2        case 'q':                       /* 前进: 直行, L1 亮 */
+ 118   2          s_drive = DRIVE_FORWARD;
+ 119   2          s_steer = STEER_STRAIGHT;
+ 120   2          LED_L1 = 0;
+ 121   2          LED_L2 = 1;
+ 122   2          AGV_Apply();
+ 123   2          break;
+ 124   2        case 'H':
+ 125   2        case 'h':                       /* 后退: 直行, L1 灭 */
+ 126   2          s_drive = DRIVE_BACKWARD;
+ 127   2          s_steer = STEER_STRAIGHT;
+ 128   2          LED_L1 = 1;
+ 129   2          LED_L2 = 1;
+ 130   2          AGV_Apply();
+ 131   2          break;
+ 132   2        case 'Z':
+ 133   2        case 'z':                       /* 左转: 只降左轮速度, 方向不变 */
+ 134   2          s_steer = STEER_LEFT;
+ 135   2          LED_L2 = 0;
+ 136   2          AGV_Apply();
+ 137   2          break;
+ 138   2        case 'Y':
+ 139   2        case 'y':                       /* 右转: 只降右轮速度, 方向不变 */
+ 140   2          s_steer = STEER_RIGHT;
+ 141   2          LED_L2 = 1;
+ 142   2          AGV_Apply();
+ 143   2          break;
+ 144   2        case 'S':
+ 145   2        case 's':                       /* 停止 */
+ 146   2          s_drive = DRIVE_STOP;
+ 147   2          s_steer = STEER_STRAIGHT;
+ 148   2          LED_L1 = 1;
+ 149   2          LED_L2 = 1;
+ 150   2          AGV_Apply();
+ 151   2          break;
+ 152   2        case '+':                       /* 加速 */
+ 153   2          BT_SetSpeed(s_speed + 10);
+ 154   2          break;
+ 155   2        case '-':                       /* 减速 */
+ 156   2          BT_SetSpeed(s_speed - 10);
+ 157   2          break;
+ 158   2        case 'X':
+ 159   2        case 'x':                       /* 刹车 */
+ 160   2          s_drive = DRIVE_STOP;
+ 161   2          s_steer = STEER_STRAIGHT;
+ 162   2          LED_L1 = 1;
+ 163   2          LED_L2 = 1;
+ 164   2          Motor_Brake();
+ 165   2          break;
+ 166   2        default:
+ 167   2          break;
+ 168   2        }
+ 169   1      }
+ 170          
+ 171          void main(void)
+ 172          {
+ 173   1        unsigned char byte;
+ 174   1      
+ 175   1        /* 上电先关灯(流水灯低电平点亮) */
+ 176   1        LED_L1 = 1;
+ 177   1        LED_L2 = 1;
+ 178   1      
+C51 COMPILER V9.54   MAIN                                                                  12/13/2026 16:24:43 PAGE 4   
+
+ 179   1        Motor_Init();               /* 电机停转, 启动 PWM */
+ 180   1        BT_SetSpeed(100);           /* 默认全速 */
+ 181   1        Delay_ms(50);               /* 上电稳定延时 */
+ 182   1        UART_Init();                /* 9600 波特率, 开接收中断 */
+ 183   1      
+ 184   1        while (1)
+ 185   1        {
+ 186   2          while (UART_GetByte(&byte))
+ 187   2          {
+ 188   3            BT_Command(byte);
+ 189   3          }
+ 190   2        }
+ 191   1      }
 
 
 MODULE INFORMATION:   STATIC OVERLAYABLE
-   CODE SIZE        =    168    ----
+   CODE SIZE        =    256    ----
    CONSTANT SIZE    =   ----    ----
    XDATA SIZE       =   ----    ----
    PDATA SIZE       =   ----    ----
-   DATA SIZE        =      1       1
+   DATA SIZE        =      3       2
    IDATA SIZE       =   ----    ----
    BIT SIZE         =   ----    ----
 END OF MODULE INFORMATION.

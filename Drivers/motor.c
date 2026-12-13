@@ -216,31 +216,6 @@ void Motor_Backward(void)
 	Motor_StartMove();
 }
 
-/*
- * 函数: Motor_TurnLeft
- * 功能: 左转: 左轮停止, 右轮以转向速度前进
- * 说明: 内侧轮停转、外侧轮慢速, 转弯平缓, 不会原地打转
- */
-void Motor_TurnLeft(void)
-{
-	Motor_SetLeftDir(DIR_STOP);
-	Motor_SetRightDir(DIR_FORWARD);
-	s_leftTicks  = 0;
-	s_rightTicks = Motor_SpeedToTicks(MOTOR_TURN_SPEED);
-}
-
-/*
- * 函数: Motor_TurnRight
- * 功能: 右转: 右轮停止, 左轮以转向速度前进
- * 说明: 内侧轮停转、外侧轮慢速, 转弯平缓, 不会原地打转
- */
-void Motor_TurnRight(void)
-{
-	Motor_SetLeftDir(DIR_FORWARD);
-	Motor_SetRightDir(DIR_STOP);
-	s_leftTicks  = Motor_SpeedToTicks(MOTOR_TURN_SPEED);
-	s_rightTicks = 0;
-}
 
 /*
  * 函数: Motor_Stop
