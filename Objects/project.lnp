@@ -1,6 +1,7 @@
 ".\Objects\main.obj",
-".\Objects\delay.obj",
+".\Objects\tick.obj",
 ".\Objects\uart.obj",
+".\Objects\bt.obj",
 ".\Objects\motor.obj" 
 TO ".\Objects\project" 
 PRINT(".\Listings\project.m51") RAMSIZE(256) 

@@ -14,11 +14,12 @@ virtualFolder:
       folders: []
     - name: Common
       files:
-        - path: Common/delay.c
+        - path: Common/tick.c
       folders: []
     - name: Drivers
       files:
         - path: Drivers/uart.c
+        - path: Drivers/bt.c
         - path: Drivers/motor.c
       folders: []
 dependenceList: []

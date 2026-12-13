@@ -1,0 +1,1 @@
+"Drivers\bt.c" OPTIMIZE (8,SPEED) BROWSE INCDIR(.\Common;.\Drivers) DEBUG OBJECTEXTEND PRINT(.\Listings\bt.lst) TABS (2) OBJECT(.\Objects\bt.obj)

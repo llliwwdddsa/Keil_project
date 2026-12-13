@@ -374,9 +374,9 @@
           <GroupName>Common</GroupName>
           <Files>
             <File>
-              <FileName>delay.c</FileName>
+              <FileName>tick.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\Common\delay.c</FilePath>
+              <FilePath>.\Common\tick.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -387,6 +387,11 @@
               <FileName>uart.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\Drivers\uart.c</FilePath>
+            </File>
+            <File>
+              <FileName>bt.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Drivers\bt.c</FilePath>
             </File>
             <File>
               <FileName>motor.c</FileName>

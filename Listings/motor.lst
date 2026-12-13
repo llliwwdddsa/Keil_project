@@ -1,4 +1,4 @@
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 16:24:43 PAGE 1   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 18:48:34 PAGE 1   
 
 
 C51 COMPILER V9.54, COMPILATION OF MODULE MOTOR
@@ -62,7 +62,7 @@ line level    source
   52   1        {
   53   2          percent = 100;
   54   2        }
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 16:24:43 PAGE 2   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 18:48:34 PAGE 2   
 
   55   1        return (unsigned char)((unsigned int)percent * PWM_STEPS / 100);
   56   1      }
@@ -78,15 +78,15 @@ line level    source
   66   1        LEFT_EN = 0;
   67   1      
   68   1      #if (MOTOR_LEFT_INVERT)
-                if (dir == DIR_FORWARD)
-                {
-                  dir = DIR_BACKWARD;
-                }
-                else if (dir == DIR_BACKWARD)
-                {
-                  dir = DIR_FORWARD;
-                }
-              #endif
+  69   1        if (dir == DIR_FORWARD)
+  70   1        {
+  71   2          dir = DIR_BACKWARD;
+  72   2        }
+  73   1        else if (dir == DIR_BACKWARD)
+  74   1        {
+  75   2          dir = DIR_FORWARD;
+  76   2        }
+  77   1      #endif
   78   1      
   79   1        switch (dir)
   80   1        {
@@ -115,18 +115,18 @@ line level    source
  103   1        RIGHT_EN = 0;
  104   1      
  105   1      #if (MOTOR_RIGHT_INVERT)
-                if (dir == DIR_FORWARD)
-                {
-                  dir = DIR_BACKWARD;
-                }
-                else if (dir == DIR_BACKWARD)
-                {
-                  dir = DIR_FORWARD;
-                }
-              #endif
+ 106   1        if (dir == DIR_FORWARD)
+ 107   1        {
+ 108   2          dir = DIR_BACKWARD;
+ 109   2        }
+ 110   1        else if (dir == DIR_BACKWARD)
+ 111   1        {
+ 112   2          dir = DIR_FORWARD;
+ 113   2        }
+ 114   1      #endif
  115   1      
  116   1        switch (dir)
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 16:24:43 PAGE 3   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 18:48:34 PAGE 3   
 
  117   1        {
  118   2        case DIR_FORWARD:
@@ -190,7 +190,7 @@ line level    source
  176           *       percent - 0~100
  177           */
  178          void Motor_SetSpeed(unsigned char motor, unsigned char percent)
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 16:24:43 PAGE 4   
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 18:48:34 PAGE 4   
 
  179          {
  180   1        if (percent > 100)
@@ -232,72 +232,102 @@ line level    source
  216   1        Motor_StartMove();
  217   1      }
  218          
- 219          
- 220          /*
- 221           * 函数: Motor_Stop
- 222           * 功能: 停止电机(关闭 EN, 自由滑行)
- 223           */
- 224          void Motor_Stop(void)
- 225          {
- 226   1        Motor_SetLeftDir(DIR_STOP);
- 227   1        Motor_SetRightDir(DIR_STOP);
- 228   1        s_leftTicks  = 0;
- 229   1        s_rightTicks = 0;
- 230   1      }
- 231          
- 232          /*
- 233           * 函数: Motor_Brake
- 234           * 功能: 刹车(两输出同时拉高, 电机绕组短接制动)
- 235           */
- 236          void Motor_Brake(void)
- 237          {
- 238   1        s_leftTicks  = PWM_STEPS;
- 239   1        s_rightTicks = PWM_STEPS;
- 240   1        LEFT_IN1  = 1;
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 16:24:43 PAGE 5   
+ 219          /*
+ 220           * 函数: Motor_TurnLeft
+ 221           * 功能: 左转: 左轮 IN 置停止(两个输入都为 0), 右轮正转
+ 222           * 说明: 两侧 EN 都保持 PWM 输出, 内侧轮相当于"刹车", 外侧轮前进。
+ 223           *       这样即使 J3 的 EN1/EN2 两根线接反, 也保证有一侧轮子被驱动;
+ 224           *       按住左转命令会持续左转, 松开即停
+ 225           */
+ 226          void Motor_TurnLeft(void)
+ 227          {
+ 228   1        Motor_SetLeftDir(DIR_STOP);
+ 229   1        Motor_SetRightDir(DIR_FORWARD);
+ 230   1        s_leftTicks  = Motor_SpeedToTicks(MOTOR_TURN_PERCENT);
+ 231   1        s_rightTicks = Motor_SpeedToTicks(MOTOR_TURN_PERCENT);
+ 232   1      }
+ 233          
+ 234          /*
+ 235           * 函数: Motor_TurnRight
+ 236           * 功能: 右转: 右轮 IN 置停止, 左轮正转
+ 237           * 说明: 同样让两侧 EN 都保持 PWM, 内侧轮刹车、外侧轮前进
+ 238           */
+ 239          void Motor_TurnRight(void)
+ 240          {
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 18:48:34 PAGE 5   
 
- 241   1        LEFT_IN2  = 1;
- 242   1        RIGHT_IN1 = 1;
- 243   1        RIGHT_IN2 = 1;
- 244   1      }
- 245          
- 246          /*
- 247           * 函数: Timer0_ISR
- 248           * 功能: 定时器0 中断, 每 100us 执行一次, 产生左右两路软件 PWM
- 249           */
- 250          void Timer0_ISR(void) interrupt 1
- 251          {
- 252   1        TH0 = T0_RELOAD_H;
- 253   1        TL0 = T0_RELOAD_L;
- 254   1      
- 255   1        s_pwmTick++;
- 256   1        if (s_pwmTick >= PWM_STEPS)
- 257   1        {
- 258   2          s_pwmTick = 0;
- 259   2        }
- 260   1      
- 261   1        if (s_pwmTick < s_leftTicks)
- 262   1        {
- 263   2          LEFT_EN = 1;
- 264   2        }
- 265   1        else
- 266   1        {
- 267   2          LEFT_EN = 0;
- 268   2        }
- 269   1      
- 270   1        if (s_pwmTick < s_rightTicks)
- 271   1        {
- 272   2          RIGHT_EN = 1;
- 273   2        }
- 274   1        else
- 275   1        {
- 276   2          RIGHT_EN = 0;
- 277   2        }
- 278   1      }
+ 241   1        Motor_SetLeftDir(DIR_FORWARD);
+ 242   1        Motor_SetRightDir(DIR_STOP);
+ 243   1        s_leftTicks  = Motor_SpeedToTicks(MOTOR_TURN_PERCENT);
+ 244   1        s_rightTicks = Motor_SpeedToTicks(MOTOR_TURN_PERCENT);
+ 245   1      }
+ 246          
+ 247          
+ 248          /*
+ 249           * 函数: Motor_Stop
+ 250           * 功能: 停止电机(关闭 EN, 自由滑行)
+ 251           */
+ 252          void Motor_Stop(void)
+ 253          {
+ 254   1        Motor_SetLeftDir(DIR_STOP);
+ 255   1        Motor_SetRightDir(DIR_STOP);
+ 256   1        s_leftTicks  = 0;
+ 257   1        s_rightTicks = 0;
+ 258   1      }
+ 259          
+ 260          /*
+ 261           * 函数: Motor_Brake
+ 262           * 功能: 刹车(两输出同时拉高, 电机绕组短接制动)
+ 263           */
+ 264          void Motor_Brake(void)
+ 265          {
+ 266   1        s_leftTicks  = PWM_STEPS;
+ 267   1        s_rightTicks = PWM_STEPS;
+ 268   1        LEFT_IN1  = 1;
+ 269   1        LEFT_IN2  = 1;
+ 270   1        RIGHT_IN1 = 1;
+ 271   1        RIGHT_IN2 = 1;
+ 272   1      }
+ 273          
+ 274          /*
+ 275           * 函数: Timer0_ISR
+ 276           * 功能: 定时器0 中断, 每 100us 执行一次, 产生左右两路软件 PWM
+ 277           */
+ 278          void Timer0_ISR(void) interrupt 1
+ 279          {
+ 280   1        TH0 = T0_RELOAD_H;
+ 281   1        TL0 = T0_RELOAD_L;
+ 282   1      
+ 283   1        s_pwmTick++;
+ 284   1        if (s_pwmTick >= PWM_STEPS)
+ 285   1        {
+ 286   2          s_pwmTick = 0;
+ 287   2        }
+ 288   1      
+ 289   1        if (s_pwmTick < s_leftTicks)
+ 290   1        {
+ 291   2          LEFT_EN = 1;
+ 292   2        }
+ 293   1        else
+ 294   1        {
+ 295   2          LEFT_EN = 0;
+ 296   2        }
+ 297   1      
+ 298   1        if (s_pwmTick < s_rightTicks)
+ 299   1        {
+ 300   2          RIGHT_EN = 1;
+ 301   2        }
+ 302   1        else
+C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 18:48:34 PAGE 6   
+
+ 303   1        {
+ 304   2          RIGHT_EN = 0;
+ 305   2        }
+ 306   1      }
 
 
 MODULE INFORMATION:   STATIC OVERLAYABLE
-   CODE SIZE        =    274    ----
+   CODE SIZE        =    345    ----
    CONSTANT SIZE    =   ----    ----
    XDATA SIZE       =   ----    ----
    PDATA SIZE       =   ----    ----

@@ -216,6 +216,34 @@ void Motor_Backward(void)
 	Motor_StartMove();
 }
 
+/*
+ * 函数: Motor_TurnLeft
+ * 功能: 左转: 左轮 IN 置停止(两个输入都为 0), 右轮正转
+ * 说明: 两侧 EN 都保持 PWM 输出, 内侧轮相当于"刹车", 外侧轮前进。
+ *       这样即使 J3 的 EN1/EN2 两根线接反, 也保证有一侧轮子被驱动;
+ *       按住左转命令会持续左转, 松开即停
+ */
+void Motor_TurnLeft(void)
+{
+	Motor_SetLeftDir(DIR_STOP);
+	Motor_SetRightDir(DIR_FORWARD);
+	s_leftTicks  = Motor_SpeedToTicks(MOTOR_TURN_PERCENT);
+	s_rightTicks = Motor_SpeedToTicks(MOTOR_TURN_PERCENT);
+}
+
+/*
+ * 函数: Motor_TurnRight
+ * 功能: 右转: 右轮 IN 置停止, 左轮正转
+ * 说明: 同样让两侧 EN 都保持 PWM, 内侧轮刹车、外侧轮前进
+ */
+void Motor_TurnRight(void)
+{
+	Motor_SetLeftDir(DIR_FORWARD);
+	Motor_SetRightDir(DIR_STOP);
+	s_leftTicks  = Motor_SpeedToTicks(MOTOR_TURN_PERCENT);
+	s_rightTicks = Motor_SpeedToTicks(MOTOR_TURN_PERCENT);
+}
+
 
 /*
  * 函数: Motor_Stop

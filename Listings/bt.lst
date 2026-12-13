@@ -1,0 +1,139 @@
+C51 COMPILER V9.54   BT                                                                    12/13/2026 17:20:48 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE BT
+OBJECT MODULE PLACED IN .\Objects\bt.obj
+COMPILER INVOKED BY: D:\Keil_51\C51\BIN\C51.EXE Drivers\bt.c OPTIMIZE(8,SPEED) BROWSE INCDIR(.\Common;.\Drivers) DEBUG O
+                    -BJECTEXTEND PRINT(.\Listings\bt.lst) TABS(2) OBJECT(.\Objects\bt.obj)
+
+line level    source
+
+   1          /*
+   2           * bt.c - 蓝牙 4 字节数据包解析
+   3           * 数据包: 0xA5 | CMD | 校验 | 0x5A
+   4           * 解析方式: 主循环里逐字节走状态机, 不使用阻塞等待
+   5           * 抗干扰: 校验或包尾不对时丢弃当前帧; 任何位置遇到 0xA5 都重新同步帧头,
+   6           *         避免粘包、半包或干扰字节导致误动作
+   7           */
+   8          
+   9          #include "bt.h"
+  10          #include "uart.h"
+  11          
+  12          #define BT_HEAD        0xA5
+  13          #define BT_TAIL        0x5A
+  14          #define BT_CMD_MAX     4
+  15          
+  16          /* 解析状态 */
+  17          #define ST_WAIT_HEAD   0
+  18          #define ST_WAIT_CMD    1
+  19          #define ST_WAIT_SUM    2
+  20          #define ST_WAIT_TAIL   3
+  21          
+  22          static unsigned char s_state = ST_WAIT_HEAD;
+  23          static unsigned char s_cmd = 0;
+  24          static unsigned char s_sum = 0;
+  25          
+  26          /*
+  27           * 函数: BT_Init
+  28           * 功能: 初始化串口, 复位解析状态机
+  29           */
+  30          void BT_Init(void)
+  31          {
+  32   1        s_state = ST_WAIT_HEAD;
+  33   1        UART_Init();
+  34   1      }
+  35          
+  36          /*
+  37           * 函数: BT_Poll
+  38           * 功能: 解析串口缓冲区里的字节, 收到完整合法数据包时返回 1
+  39           */
+  40          unsigned char BT_Poll(unsigned char *cmd)
+  41          {
+  42   1        unsigned char byte;
+  43   1      
+  44   1        while (UART_GetByte(&byte))
+  45   1        {
+  46   2          switch (s_state)
+  47   2          {
+  48   3          case ST_WAIT_HEAD:
+  49   3            if (byte == BT_HEAD)
+  50   3            {
+  51   4              s_state = ST_WAIT_CMD;
+  52   4            }
+  53   3            break;
+  54   3      
+C51 COMPILER V9.54   BT                                                                    12/13/2026 17:20:48 PAGE 2   
+
+  55   3          case ST_WAIT_CMD:
+  56   3            if (byte == BT_HEAD)            /* 连续包头, 重新开始 */
+  57   3            {
+  58   4              s_state = ST_WAIT_CMD;
+  59   4            }
+  60   3            else if (byte <= BT_CMD_MAX)
+  61   3            {
+  62   4              s_cmd = byte;
+  63   4              s_sum = byte;               /* 一个数据字节, 校验值就是它本身 */
+  64   4              s_state = ST_WAIT_SUM;
+  65   4            }
+  66   3            else
+  67   3            {
+  68   4              s_state = ST_WAIT_HEAD;     /* 命令码非法, 丢弃 */
+  69   4            }
+  70   3            break;
+  71   3      
+  72   3          case ST_WAIT_SUM:
+  73   3            if (byte == BT_HEAD)
+  74   3            {
+  75   4              s_state = ST_WAIT_CMD;      /* 遇到新包头, 重新同步 */
+  76   4            }
+  77   3            else if (byte == s_sum)
+  78   3            {
+  79   4              s_state = ST_WAIT_TAIL;
+  80   4            }
+  81   3            else
+  82   3            {
+  83   4              s_state = ST_WAIT_HEAD;     /* 校验错, 丢弃 */
+  84   4            }
+  85   3            break;
+  86   3      
+  87   3          case ST_WAIT_TAIL:
+  88   3            if (byte == BT_TAIL)
+  89   3            {
+  90   4              s_state = ST_WAIT_HEAD;
+  91   4              *cmd = s_cmd;
+  92   4              return 1;                   /* 收到合法数据包 */
+  93   4            }
+  94   3            else if (byte == BT_HEAD)
+  95   3            {
+  96   4              s_state = ST_WAIT_CMD;      /* 包尾不对但可能是新包头 */
+  97   4            }
+  98   3            else
+  99   3            {
+ 100   4              s_state = ST_WAIT_HEAD;
+ 101   4            }
+ 102   3            break;
+ 103   3      
+ 104   3          default:
+ 105   3            s_state = ST_WAIT_HEAD;
+ 106   3            break;
+ 107   3          }
+ 108   2        }
+ 109   1      
+ 110   1        return 0;
+ 111   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    132    ----
+   CONSTANT SIZE    =   ----    ----
+C51 COMPILER V9.54   BT                                                                    12/13/2026 17:20:48 PAGE 3   
+
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =      3       4
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)

@@ -1,0 +1,86 @@
+C51 COMPILER V9.54   TICK                                                                  12/13/2026 17:20:48 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE TICK
+OBJECT MODULE PLACED IN .\Objects\tick.obj
+COMPILER INVOKED BY: D:\Keil_51\C51\BIN\C51.EXE Common\tick.c OPTIMIZE(8,SPEED) BROWSE INCDIR(.\Common;.\Drivers) DEBUG 
+                    -OBJECTEXTEND PRINT(.\Listings\tick.lst) TABS(2) OBJECT(.\Objects\tick.obj)
+
+line level    source
+
+   1          /*
+   2           * tick.c - 1ms 系统时基
+   3           * 硬件: AT89C52 的 Timer2, 16 位自动重装模式
+   4           * 参数: 11.0592MHz 晶振, 12T 模式, 1 个计数约 1.085us
+   5           *       1ms 需要约 922 个计数, 重装值 = 65536 - 922 = 64614 = 0xFC66
+   6           * 说明: 只用于蓝牙通信超时计时, 不参与电机控制
+   7           */
+   8          
+   9          #include <REGX52.H>
+  10          #include "tick.h"
+  11          
+  12          #define TICK_RELOAD_H   0xFC
+  13          #define TICK_RELOAD_L   0x66
+  14          
+  15          static volatile unsigned int s_ms = 0;
+  16          
+  17          /*
+  18           * 函数: Tick_Init
+  19           * 功能: 配置 Timer2 为 1ms 中断, 启动时基
+  20           */
+  21          void Tick_Init(void)
+  22          {
+  23   1        s_ms = 0;
+  24   1      
+  25   1        T2CON = 0x00;                   /* 16 位自动重装, 内部定时 */
+  26   1        RCAP2H = TICK_RELOAD_H;
+  27   1        RCAP2L = TICK_RELOAD_L;
+  28   1        TH2 = TICK_RELOAD_H;
+  29   1        TL2 = TICK_RELOAD_L;
+  30   1      
+  31   1        ET2 = 1;
+  32   1        EA = 1;
+  33   1        TR2 = 1;
+  34   1      }
+  35          
+  36          /*
+  37           * 函数: Tick_GetMs
+  38           * 功能: 读取当前毫秒计数
+  39           * 说明: 关闭总中断再读, 防止 16 位数据读到一半被中断改写
+  40           */
+  41          unsigned int Tick_GetMs(void)
+  42          {
+  43   1        unsigned int ms;
+  44   1      
+  45   1        EA = 0;
+  46   1        ms = s_ms;
+  47   1        EA = 1;
+  48   1      
+  49   1        return ms;
+  50   1      }
+  51          
+  52          /*
+  53           * 函数: T2_ISR
+  54           * 功能: Timer2 1ms 中断, 毫秒计数加一
+C51 COMPILER V9.54   TICK                                                                  12/13/2026 17:20:48 PAGE 2   
+
+  55           */
+  56          void T2_ISR(void) interrupt 5
+  57          {
+  58   1        TF2 = 0;                        /* Timer2 溢出标志需软件清零 */
+  59   1        s_ms++;
+  60   1      }
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =     50    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =      2    ----
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)
