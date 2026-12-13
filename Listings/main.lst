@@ -1,4 +1,4 @@
-C51 COMPILER V9.54   MAIN                                                                  12/13/2026 18:48:34 PAGE 1   
+C51 COMPILER V9.54   MAIN                                                                  12/13/2026 22:12:27 PAGE 1   
 
 
 C51 COMPILER V9.54, COMPILATION OF MODULE MAIN
@@ -9,139 +9,216 @@ COMPILER INVOKED BY: D:\Keil_51\C51\BIN\C51.EXE main.c OPTIMIZE(8,SPEED) BROWSE 
 line level    source
 
    1          /*
-   2           * main.c - 蓝牙遥控小车(4 字节定长帧 + 按住/松开控制)
+   2           * main.c - 蓝牙遥控小车(5 字节定长帧 + 按住/松开控制 + 速度调节)
    3           * 蓝牙模块接线: 模块 VCC->VCC, GND->GND, TXD->P3.0, RXD->P3.1
    4           *
-   5           * 数据包(手机 App 配置: 包头 1 字节 + 1*byte + 校验 1 字节 + 包尾 1 字节):
-   6           *   A5 | CMD | 校验 | 5A
-   7           *   CMD: 0=停止 1=前进 2=后退 3=左转 4=右转
-   8           *   校验 = CMD(原数据只有一个字节)
-   9           *   按下按键发对应命令, 松开按键发 00
-  10           *
-  11           * 控制逻辑:
-  12           *   - 收到合法数据包立即执行对应动作
-  13           *   - 左/右转是"内侧轮停止 + 外侧轮按 MOTOR_TURN_PERCENT 速度前进",
-  14           *     按住左转键会持续左转, 松开(收到 0)立即停止
-  15           *   - 超过 RX_TIMEOUT_MS 没有合法数据包, 自动刹车(防止松开包丢失或蓝牙断连飞车)
-  16           *
-  17           * 注意:
-  18           *   1. 蓝牙控制时不要插 USB(CH340 与蓝牙模块都占用 P3.0/P3.1)
-  19           *   2. 烧录前先拔掉蓝牙模块的 TXD 线
-  20           *   3. 第一次测试先把小车架空
-  21           */
-  22          
-  23          #include "board_config.h"
-  24          #include "motor.h"
-  25          #include "bt.h"
-  26          #include "tick.h"
-  27          
-  28          /* 通信超时(毫秒):
-  29           *   手机 App 按住按键期间会定时重复发送同一命令(心跳), 所以超时可以设得比较短。
-  30           *   超过这个时间没有合法数据包 -> 刹车, 防止松开包丢失/蓝牙断连后小车一直跑。
-  31           *   取值应略大于 App 的发送间隔(例如 App 每 100ms 发一次, 这里用 250 很安全);
-  32           *   如果按住时出现"走走停停", 说明这个值小于 App 的发送间隔, 适当调大。
-  33           *   改成 0 可以关闭自动刹车。
-  34           */
-  35          #define RX_TIMEOUT_MS   250
-  36          
-  37          static unsigned char s_cmd = 0;             /* 当前命令 0~4 */
-  38          static unsigned int  s_lastPacketMs = 0;    /* 上一帧合法数据包的时间 */
+   5           * 数据包(手机 App 配置: 包头 1 字节 + 2 个数据字节 + 校验 1 字节 + 包尾 1 字节):
+   6           *   A5 | CMD | SPEED | 校验 | 5A
+   7           *   CMD   : 0=停止 1=前进 2=后退 3=左转 4=右转
+   8           *   SPEED : 0=保持 1=加速一档 2=减速一档
+   9           *   校验  : App 自动计算(累加和/异或均可, 固件都接受)
+  10           *   按下移动键发对应 CMD, 松开发 00
+  11           *   调速键按下时 SPEED 发 1/2, 松开以及平时必须发 0
+  12           *
+  13           * 控制逻辑:
+  14           *   - 收到合法数据包立即执行对应动作
+  15           *   - 左/右转是"内侧轮停止 + 外侧轮按 min(当前速度, MOTOR_TURN_PERCENT) 速度前进",
+  16           *     按住左转键会持续左转, 松开(收到 0)立即停止
+  17           *   - 速度档位: 30%~100%, 每按一次加减 10%, 上电默认 100%
+  18           *   - 超过 RX_TIMEOUT_MS 没有合法数据包, 自动刹车(防止松开包丢失或蓝牙断连飞车)
+  19           *
+  20           * 注意:
+  21           *   1. 蓝牙控制时不要插 USB(CH340 与蓝牙模块都占用 P3.0/P3.1)
+  22           *   2. 烧录前先拔掉蓝牙模块的 TXD 线
+  23           *   3. 第一次测试先把小车架空
+  24           */
+  25          
+  26          #include "board_config.h"
+  27          #include "motor.h"
+  28          #include "bt.h"
+  29          #include "tick.h"
+  30          
+  31          /* 通信超时(毫秒):
+  32           *   手机 App 按住按键期间会定时重复发送同一命令(心跳), 所以超时可以设得比较短。
+  33           *   超过这个时间没有合法数据包 -> 刹车, 防止松开包丢失/蓝牙断连后小车一直跑。
+  34           *   取值应略大于 App 的发送间隔(例如 App 每 100ms 发一次, 这里用 250 很安全);
+  35           *   如果按住时出现"走走停停", 说明这个值小于 App 的发送间隔, 适当调大。
+  36           *   改成 0 可以关闭自动刹车。
+  37           */
+  38          #define RX_TIMEOUT_MS   250
   39          
-  40          /*
-  41           * 函数: Car_Execute
-  42           * 功能: 按命令码执行动作, 并更新指示灯
-  43           * 说明: 只在命令变化时调用, 避免重复初始化
-  44           */
-  45          static void Car_Execute(unsigned char cmd)
-  46          {
-  47   1        switch (cmd)
-  48   1        {
-  49   2        case BT_CMD_FORWARD:                /* 前进 */
-  50   2          LED_L1 = 0;
-  51   2          LED_L2 = 1;
-  52   2          Motor_SetSpeed(MOTOR_LEFT, 100);
-  53   2          Motor_SetSpeed(MOTOR_RIGHT, 100);
-  54   2          Motor_Forward();
-C51 COMPILER V9.54   MAIN                                                                  12/13/2026 18:48:34 PAGE 2   
+  40          /* ---------- 速度调节参数 ---------- */
+  41          #define SPEED_DEFAULT   100     /* 上电默认速度(%) */
+  42          #define SPEED_MIN       50      /* 最低速度(%): 再低可能只有一侧轮子转得动(单轮转弯) */
+  43          #define SPEED_MAX       100     /* 最高速度(%) */
+  44          #define SPEED_STEP      10      /* 每按一次调速键变化量(%) */
+  45          
+  46          static unsigned char s_cmd = 0;                     /* 当前命令 0~4 */
+  47          static unsigned char s_runSpeed = SPEED_DEFAULT;    /* 当前设定速度 30~100 */
+  48          static unsigned char s_lastSpd = BT_SPEED_NONE;     /* 上一包的调速字节(边沿检测) */
+  49          static unsigned int  s_lastPacketMs = 0;            /* 上一帧合法数据包的时间 */
+  50          
+  51          /*
+  52           * 函数: Car_Execute
+  53           * 功能: 按命令码执行动作, 并更新指示灯
+  54           * 说明: 只在命令变化或速度变化时调用, 避免重复初始化;
+C51 COMPILER V9.54   MAIN                                                                  12/13/2026 22:12:27 PAGE 2   
 
-  55   2          break;
-  56   2      
-  57   2        case BT_CMD_BACKWARD:               /* 后退 */
-  58   2          LED_L1 = 1;
-  59   2          LED_L2 = 1;
-  60   2          Motor_SetSpeed(MOTOR_LEFT, 100);
-  61   2          Motor_SetSpeed(MOTOR_RIGHT, 100);
-  62   2          Motor_Backward();
-  63   2          break;
-  64   2      
-  65   2        case BT_CMD_LEFT:                   /* 左转(按住持续) */
-  66   2          LED_L2 = 0;
-  67   2          Motor_TurnLeft();
+  55           *       执行前先把当前速度下发给两侧电机
+  56           */
+  57          static void Car_Execute(unsigned char cmd)
+  58          {
+  59   1        Motor_SetSpeed(MOTOR_LEFT, s_runSpeed);
+  60   1        Motor_SetSpeed(MOTOR_RIGHT, s_runSpeed);
+  61   1      
+  62   1        switch (cmd)
+  63   1        {
+  64   2        case BT_CMD_FORWARD:                /* 前进 */
+  65   2          LED_L1 = 0;
+  66   2          LED_L2 = 1;
+  67   2          Motor_Forward();
   68   2          break;
   69   2      
-  70   2        case BT_CMD_RIGHT:                  /* 右转(按住持续) */
-  71   2          LED_L2 = 1;
-  72   2          Motor_TurnRight();
-  73   2          break;
-  74   2      
-  75   2        default:                            /* 停止 */
-  76   2          LED_L1 = 1;
-  77   2          LED_L2 = 1;
-  78   2          Motor_Stop();
+  70   2        case BT_CMD_BACKWARD:               /* 后退 */
+  71   2          LED_L1 = 1;
+  72   2          LED_L2 = 1;
+  73   2          Motor_Backward();
+  74   2          break;
+  75   2      
+  76   2        case BT_CMD_LEFT:                   /* 左转(按住持续) */
+  77   2          LED_L2 = 0;
+  78   2          Motor_TurnLeft();
   79   2          break;
-  80   2        }
-  81   1      }
-  82          
-  83          void main(void)
-  84          {
-  85   1        unsigned char cmd;
-  86   1        unsigned int now;
-  87   1      
-  88   1        /* 上电先关灯(流水灯低电平点亮) */
-  89   1        LED_L1 = 1;
-  90   1        LED_L2 = 1;
-  91   1      
-  92   1        Motor_Init();               /* 电机停转, 启动 PWM */
-  93   1        Tick_Init();                /* Timer2 1ms 时基 */
-  94   1        BT_Init();                  /* 9600 波特率, 开接收中断 */
-  95   1      
-  96   1        while (1)
-  97   1        {
-  98   2          if (BT_Poll(&cmd))
-  99   2          {
- 100   3            s_lastPacketMs = Tick_GetMs();
- 101   3      
- 102   3            if (cmd != s_cmd)   /* 命令变化才执行, 重复包只刷新超时 */
- 103   3            {
- 104   4              s_cmd = cmd;
- 105   4              Car_Execute(s_cmd);
- 106   4            }
- 107   3          }
- 108   2      #if (RX_TIMEOUT_MS > 0)
- 109   2          else if (s_cmd != 0)
- 110   2          {
- 111   3            now = Tick_GetMs();
- 112   3            if ((unsigned int)(now - s_lastPacketMs) > RX_TIMEOUT_MS)
- 113   3            {
- 114   4              s_cmd = 0;
- 115   4              LED_L1 = 1;
- 116   4              LED_L2 = 1;
-C51 COMPILER V9.54   MAIN                                                                  12/13/2026 18:48:34 PAGE 3   
+  80   2      
+  81   2        case BT_CMD_RIGHT:                  /* 右转(按住持续) */
+  82   2          LED_L2 = 1;
+  83   2          Motor_TurnRight();
+  84   2          break;
+  85   2      
+  86   2        default:                            /* 停止 */
+  87   2          LED_L1 = 1;
+  88   2          LED_L2 = 1;
+  89   2          Motor_Stop();
+  90   2          break;
+  91   2        }
+  92   1      }
+  93          
+  94          /*
+  95           * 函数: Car_AdjustSpeed
+  96           * 功能: 处理调速字节, 调整速度档位
+  97           * 说明: 采用边沿触发, 只有调速字节发生变化时才动作一次:
+  98           *         App 按住调速键期间会定时重复发包, 不会让速度持续飞涨;
+  99           *         松开时 SPEED 回到 0, 下次按下(0->1/2)再次触发。
+ 100           *       速度调整后立即重新执行当前动作, 让新速度马上生效。
+ 101           */
+ 102          static void Car_AdjustSpeed(unsigned char spd)
+ 103          {
+ 104   1        unsigned char changed = 0;
+ 105   1      
+ 106   1        if (spd == s_lastSpd)
+ 107   1        {
+ 108   2          return;
+ 109   2        }
+ 110   1        s_lastSpd = spd;
+ 111   1      
+ 112   1        if (spd == BT_SPEED_UP)
+ 113   1        {
+ 114   2          if (s_runSpeed + SPEED_STEP <= SPEED_MAX)
+ 115   2          {
+ 116   3            s_runSpeed += SPEED_STEP;
+C51 COMPILER V9.54   MAIN                                                                  12/13/2026 22:12:27 PAGE 3   
 
- 117   4              Motor_Brake();      /* 超时急停 */
- 118   4            }
- 119   3          }
- 120   2      #endif
- 121   2        }
- 122   1      }
+ 117   3          }
+ 118   2          else
+ 119   2          {
+ 120   3            s_runSpeed = SPEED_MAX;
+ 121   3          }
+ 122   2          changed = 1;
+ 123   2        }
+ 124   1        else if (spd == BT_SPEED_DOWN)
+ 125   1        {
+ 126   2          if (s_runSpeed >= SPEED_MIN + SPEED_STEP)
+ 127   2          {
+ 128   3            s_runSpeed -= SPEED_STEP;
+ 129   3          }
+ 130   2          else
+ 131   2          {
+ 132   3            s_runSpeed = SPEED_MIN;
+ 133   3          }
+ 134   2          changed = 1;
+ 135   2        }
+ 136   1      
+ 137   1        if (changed && s_cmd != BT_CMD_STOP)
+ 138   1        {
+ 139   2          Car_Execute(s_cmd);             /* 新速度立即生效 */
+ 140   2        }
+ 141   1      }
+ 142          
+ 143          void main(void)
+ 144          {
+ 145   1        unsigned char cmd;
+ 146   1        unsigned char spd;
+ 147   1        unsigned int now;
+ 148   1      
+ 149   1        /* 上电先关灯(流水灯低电平点亮) */
+ 150   1        LED_L1 = 1;
+ 151   1        LED_L2 = 1;
+ 152   1      
+ 153   1        Motor_Init();               /* 电机停转, 启动 PWM */
+ 154   1        Tick_Init();                /* Timer2 1ms 时基 */
+ 155   1        BT_Init();                  /* 9600 波特率, 开接收中断 */
+ 156   1      
+ 157   1        while (1)
+ 158   1        {
+ 159   2          if (BT_Poll(&cmd, &spd))
+ 160   2          {
+ 161   3            s_lastPacketMs = Tick_GetMs();
+ 162   3      
+ 163   3            if (spd == BT_SPEED_NONE)
+ 164   3            {
+ 165   4              Car_AdjustSpeed(spd);   /* 普通包: 复位调速边沿状态 */
+ 166   4      
+ 167   4              if (cmd != s_cmd)   /* 命令变化才执行, 重复包只刷新超时 */
+ 168   4              {
+ 169   5                s_cmd = cmd;
+ 170   5                Car_Execute(s_cmd);
+ 171   5              }
+ 172   4            }
+ 173   3            else
+ 174   3            {
+ 175   4              /* 调速包(SPEED=1/2): 只调速, 不改变运动命令。
+ 176   4               * App 的调速按键包里 CMD 可能是 0, 若照常执行会把车停掉,
+ 177   4               * 所以这里忽略该包的 CMD, 保持当前动作。
+ 178   4               */
+C51 COMPILER V9.54   MAIN                                                                  12/13/2026 22:12:27 PAGE 4   
+
+ 179   4              Car_AdjustSpeed(spd);
+ 180   4            }
+ 181   3          }
+ 182   2      #if (RX_TIMEOUT_MS > 0)
+ 183   2          else if (s_cmd != 0)
+ 184   2          {
+ 185   3            now = Tick_GetMs();
+ 186   3            if ((unsigned int)(now - s_lastPacketMs) > RX_TIMEOUT_MS)
+ 187   3            {
+ 188   4              s_cmd = 0;
+ 189   4              s_lastSpd = BT_SPEED_NONE;  /* 重新连接后按下调速键仍能触发 */
+ 190   4              LED_L1 = 1;
+ 191   4              LED_L2 = 1;
+ 192   4              Motor_Brake();      /* 超时急停 */
+ 193   4            }
+ 194   3          }
+ 195   2      #endif
+ 196   2        }
+ 197   1      }
 
 
 MODULE INFORMATION:   STATIC OVERLAYABLE
-   CODE SIZE        =    160    ----
+   CODE SIZE        =    257    ----
    CONSTANT SIZE    =   ----    ----
    XDATA SIZE       =   ----    ----
    PDATA SIZE       =   ----    ----
-   DATA SIZE        =      3       1
+   DATA SIZE        =      5       3
    IDATA SIZE       =   ----    ----
    BIT SIZE         =   ----    ----
 END OF MODULE INFORMATION.
