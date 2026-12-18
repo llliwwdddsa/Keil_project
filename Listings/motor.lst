@@ -1,10 +1,10 @@
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 21:57:04 PAGE 1   
+C51 COMPILER V9.54   MOTOR                                                                 12/18/2026 19:48:28 PAGE 1   
 
 
 C51 COMPILER V9.54, COMPILATION OF MODULE MOTOR
 OBJECT MODULE PLACED IN .\Objects\motor.obj
-COMPILER INVOKED BY: D:\Keil_51\C51\BIN\C51.EXE Drivers\motor.c OPTIMIZE(8,SPEED) BROWSE INCDIR(.\Common;.\Drivers) DEBU
-                    -G OBJECTEXTEND PRINT(.\Listings\motor.lst) TABS(2) OBJECT(.\Objects\motor.obj)
+COMPILER INVOKED BY: D:\Keil_51\C51\BIN\C51.EXE Drivers\motor.c OPTIMIZE(8,SPEED) BROWSE INCDIR(.\Common;.\Drivers;.\App
+                    -) DEBUG OBJECTEXTEND PRINT(.\Listings\motor.lst) TABS(2) OBJECT(.\Objects\motor.obj)
 
 line level    source
 
@@ -62,7 +62,7 @@ line level    source
   52   1        {
   53   2          percent = 100;
   54   2        }
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 21:57:04 PAGE 2   
+C51 COMPILER V9.54   MOTOR                                                                 12/18/2026 19:48:28 PAGE 2   
 
   55   1        return (unsigned char)((unsigned int)percent * PWM_STEPS / 100);
   56   1      }
@@ -126,7 +126,7 @@ line level    source
  114   1      #endif
  115   1      
  116   1        switch (dir)
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 21:57:04 PAGE 3   
+C51 COMPILER V9.54   MOTOR                                                                 12/18/2026 19:48:28 PAGE 3   
 
  117   1        {
  118   2        case DIR_FORWARD:
@@ -190,7 +190,7 @@ line level    source
  176   1        s_rightSpeed = 100;
  177   1        s_leftTicks  = 0;
  178   1        s_rightTicks = 0;
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 21:57:04 PAGE 4   
+C51 COMPILER V9.54   MOTOR                                                                 12/18/2026 19:48:28 PAGE 4   
 
  179   1        s_pwmTick    = 0;
  180   1      
@@ -254,7 +254,7 @@ line level    source
  238           * 函数: Motor_TurnLeft
  239           * 功能: 左转: 左轮 IN 置停止(两个输入都为 0), 右轮正转
  240           * 说明: 两侧 EN 都保持 PWM 输出, 内侧轮相当于"刹车", 外侧轮前进。
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 21:57:04 PAGE 5   
+C51 COMPILER V9.54   MOTOR                                                                 12/18/2026 19:48:28 PAGE 5   
 
  241           *       这样即使 J3 的 EN1/EN2 两根线接反, 也保证有一侧轮子被驱动;
  242           *       转向速度取 min(当前速度, MOTOR_TURN_PERCENT);
@@ -318,7 +318,7 @@ line level    source
  300   1        TH0 = T0_RELOAD_H;
  301   1        TL0 = T0_RELOAD_L;
  302   1      
-C51 COMPILER V9.54   MOTOR                                                                 12/13/2026 21:57:04 PAGE 6   
+C51 COMPILER V9.54   MOTOR                                                                 12/18/2026 19:48:28 PAGE 6   
 
  303   1        s_pwmTick++;
  304   1        if (s_pwmTick >= PWM_STEPS)

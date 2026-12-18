@@ -1,0 +1,29 @@
+#ifndef __ENCODER_H__
+#define __ENCODER_H__
+
+/*
+ * encoder.h - 测速码盘(槽型光耦)驱动接口
+ * 硬件: 两个 MH-Sensor 测速模块, D0 输出接外部中断脚:
+ *       右轮 D0 -> P3.2(INT0), 左轮 D0 -> P3.3(INT1)
+ *       可用 board_config.h 的 ENCODER_SWAP_LR 对调左右
+ * 原理: 码盘每转过一格, D0 产生一个下降沿; 外部中断里读取 1ms 时基
+ *       记录脉冲时刻并算出周期, 主循环只读结果。
+ * 注意: 必须在 Tick_Init() 之后调用 Encoder_Init()
+ */
+
+#define ENC_LEFT    0
+#define ENC_RIGHT   1
+
+/* 初始化: 复位测速状态, 打开外部中断0/1 下降沿触发 */
+void Encoder_Init(void);
+
+/*
+ * 函数: Encoder_GetSpeedPps
+ * 功能: 取某侧车轮当前速度
+ * 参数: wheel - ENC_LEFT / ENC_RIGHT
+ *       nowMs - 当前毫秒计数(Tick_GetMs())
+ * 返回: 速度(脉冲/秒); 长时间没有脉冲(停转)返回 0
+ */
+unsigned int Encoder_GetSpeedPps(unsigned char wheel, unsigned int nowMs);
+
+#endif

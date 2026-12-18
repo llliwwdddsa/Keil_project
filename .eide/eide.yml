@@ -21,6 +21,12 @@ virtualFolder:
         - path: Drivers/uart.c
         - path: Drivers/bt.c
         - path: Drivers/motor.c
+        - path: Drivers/encoder.c
+        - path: Drivers/lcd1602.c
+      folders: []
+    - name: App
+      files:
+        - path: App/pid.c
       folders: []
 dependenceList: []
 outDir: build
@@ -34,6 +40,7 @@ targets:
         - D:/Keil_51/C51/INC/Atmel
         - Common
         - Drivers
+        - App
       libList: []
     excludeList: []
     settings:

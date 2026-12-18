@@ -3,7 +3,7 @@
  * 硬件: AT89C52 的 Timer2, 16 位自动重装模式
  * 参数: 11.0592MHz 晶振, 12T 模式, 1 个计数约 1.085us
  *       1ms 需要约 922 个计数, 重装值 = 65536 - 922 = 64614 = 0xFC66
- * 说明: 只用于蓝牙通信超时计时, 不参与电机控制
+ * 说明: 用于蓝牙超时、PID 周期、测速周期测量
  */
 
 #include <REGX52.H>
@@ -12,7 +12,7 @@
 #define TICK_RELOAD_H   0xFC
 #define TICK_RELOAD_L   0x66
 
-static volatile unsigned int s_ms = 0;
+volatile unsigned int g_tickMs = 0;    /* 中断内可直接读取(与外部中断同级, 不会被打断) */
 
 /*
  * 函数: Tick_Init
@@ -20,7 +20,7 @@ static volatile unsigned int s_ms = 0;
  */
 void Tick_Init(void)
 {
-	s_ms = 0;
+	g_tickMs = 0;
 
 	T2CON = 0x00;                   /* 16 位自动重装, 内部定时 */
 	RCAP2H = TICK_RELOAD_H;
@@ -43,7 +43,7 @@ unsigned int Tick_GetMs(void)
 	unsigned int ms;
 
 	EA = 0;
-	ms = s_ms;
+	ms = g_tickMs;
 	EA = 1;
 
 	return ms;
@@ -56,5 +56,5 @@ unsigned int Tick_GetMs(void)
 void T2_ISR(void) interrupt 5
 {
 	TF2 = 0;                        /* Timer2 溢出标志需软件清零 */
-	s_ms++;
+	g_tickMs++;
 }

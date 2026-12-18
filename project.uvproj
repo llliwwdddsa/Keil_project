@@ -311,7 +311,7 @@
               <MiscControls></MiscControls>
               <Define></Define>
               <Undefine></Undefine>
-              <IncludePath>.\Common;.\Drivers</IncludePath>
+              <IncludePath>.\Common;.\Drivers;.\App</IncludePath>
             </VariousControls>
           </C51>
           <Ax51>
@@ -397,6 +397,26 @@
               <FileName>motor.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\Drivers\motor.c</FilePath>
+            </File>
+            <File>
+              <FileName>encoder.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Drivers\encoder.c</FilePath>
+            </File>
+            <File>
+              <FileName>lcd1602.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Drivers\lcd1602.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>App</GroupName>
+          <Files>
+            <File>
+              <FileName>pid.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\App\pid.c</FilePath>
             </File>
           </Files>
         </Group>
