@@ -97,18 +97,16 @@
 Keil_project/
 ├── main.c                  # 入口:初始化 + 主循环调度
 ├── App/                    # 应用层(业务逻辑)
-│   ├── agv.c / agv.h       # 运动状态机、避障决策
-│   └── pid.c / pid.h       # 速度环 PID 控制(整数定点, 不涉及硬件)
+│   ├── agv.c / agv.h       # 自巡航避障状态机(左右红外)
+│   └── pid.c / pid.h       # 速度环 PID 控制(可选,CAR_USE_PID=0 当前关闭)
 ├── Drivers/                # 硬件驱动层
 │   ├── motor.c / motor.h   # 电机:前进/后退/差速转向/调速
 │   ├── encoder.c / encoder.h # 测速码盘:外部中断内记录脉冲时刻并测周期
-│   ├── lcd1602.c / lcd1602.h # LCD1602 调试显示(左右轮转速/PID 占空比)
-│   ├── uart.c / uart.h     # 串口接收(32 字节环形缓冲)
-│   ├── bt.c / bt.h         # 蓝牙 5 字节数据包解析(状态机)
-│   ├── ir.c / ir.h         # IR1838 红外遥控接收(可选,当前未启用)
-│   ├── ultrasonic.c / .h   # 超声波测距(避障)
-│   ├── infrared.c / .h     # 红外避障(可选)
-│   └── servo.c / servo.h   # 舵机(如需扫描避障)
+│   ├── lcd1602.c / lcd1602.h # LCD1602 调试显示
+│   ├── obstacle.c / obstacle.h # 左右红外避障传感器(低电平=障碍)
+│   ├── uart.c / uart.h     # 串口接收(64 字节 idata 环形缓冲)
+│   ├── bt.c / bt.h         # 蓝牙 6 字节数据包解析(MODE+CMD+SPEED)
+│   └── ir.c / ir.h         # IR1838 红外遥控接收(可选,当前未启用)
 ├── Common/
 │   ├── board_config.h      # 引脚与常量集中定义
 │   ├── tick.c / tick.h     # 1ms 系统时基(Timer2)
@@ -149,12 +147,25 @@ Keil_project/
 | 按键 K3 / K4 | P3.6 / P3.7 | 低电平按下(厂家程序用 K4 启动) |
 | 蜂鸣器 | P2.3 | 低电平响(厂家参考程序 BUZZ=P2^3) |
 
-- 蓝牙协议(App 5 字节定长帧):0xA5 | CMD | SPEED | 校验 | 0x5A
+- 蓝牙协议(App 6 字节定长帧):0xA5 | MODE | CMD | SPEED | 校验 | 0x5A
+  MODE:0=蓝牙控制(默认) 1=自巡航 2=循迹(预留,当前停车);切换模式先停车
   CMD:0=停止 1=前进 2=后退 3=左转 4=右转;按下发命令,松开发 0
   SPEED:0=保持 1=加速一档 2=减速一档;调速键松开时必须发 0,否则会持续加减速
   含 SPEED=1/2 的包只调速、不改变运动命令(调速键包里的 CMD=0 不会把车停掉)
-  校验:App 自动计算,固件兼容累加和/异或/只校验 CMD 三种方式
+  自巡航/循迹模式下 CMD/SPEED 被忽略;自巡航不受通信超时影响
+  校验:App 自动计算,固件兼容 MODE+CMD+SPEED / CMD+SPEED 累加和/异或及只校验 CMD
   速度:上电默认 100%,每按一次调速键加减 10%,范围 50%~100%(见 main.c 的 SPEED_* 宏)
+- 自巡航避障(模式 1,App/agv.c + Drivers/obstacle.c):
+  左右红外避障(底盘 J5 OUT3/OUT4 -> P3.5 左 / P3.4 右,低电平=障碍,
+  可用 OBSTACLE_SWAP_LR 对调); J5 的 OUT1/OUT2(P3.2/P3.3)被测速占用不要接;
+  P3.4/P3.5 与矩阵键盘共用,运行中不要按键;
+  状态机每 10ms 步进,红外连续 2 次确认消抖(20ms),全程非阻塞:
+    CRUISE 55% 直行 -> 仅右红外 -> TURN_LEFT(实车左转);仅左红外 -> TURN_RIGHT;
+    两侧红外 -> BACK 300ms(45%)后按红外状态转向/直行;
+    单侧转弯最短 250ms(原障碍侧清除后回直行),最长 1500ms 保护;
+    两侧都挡后退后仍都挡则左右交替尝试转弯,防卡墙角;
+  当前接线/电机映射下 Motor_TurnLeft()=实车左转、Motor_TurnRight()=实车右转
+    (AGV_TURN_SWAP_LR=0);参数在 App/agv.c(AGV_*);LCD 第二行显示 AUTO S:x D:xx/xx
 - 指示灯:L1 亮=前进(L1 灭=后退/停止), L2 亮=左转(L2 灭=右转/停止)
 - 转向:左/右转 = 内侧轮停止, 外侧轮按 min(当前速度, `MOTOR_TURN_PERCENT`)(默认 80%)速度前进;
   按住转键持续转, 松开(收到 0)立即停
@@ -181,8 +192,8 @@ Keil_project/
   逻辑左右与实车左右相反(PID/显示已在内部/显示层对调), 改引脚映射时注意一起核对
 - LCD1602 调试显示(板上 J6 接口: RS=P1.0, RW=P1.1, E=P2.5, D0~D7=P0):
   第一行 "L:xxx R:xxx RPM " = 左右轮实测转速(按实车左右显示, 固件内逻辑左右与实际相反已在显示层对调),
-  第二行 "T:xxx D:xxx/xxx " =
-  目标转速 / 左右 PWM 占空比(%); 每 250ms 刷新一次, 用于调 PID。
+  第二行蓝牙模式 "T:xxx D:xxx/xxx " = 目标转速 / 左右 PWM 占空比(%);
+  自巡航模式 "AUTO S:x D:xx/xx" = 状态机状态 / 左右占空比; 每 250ms 刷新一次。
   开关宏 `LCD_DEBUG_ENABLE`(board_config.h); 驱动在 Drivers/lcd1602.c/h;
   RS/RW 与流水灯 L0/L1(P1.0/P1.1)共用, 开启 LCD 时 main.c 的 L1/L2 状态灯不再驱动,
   建议拔掉流水灯跳线帽 J1; 没接 LCD 时忙检测超时会自动停刷, 不会卡死

@@ -408,6 +408,11 @@
               <FileType>1</FileType>
               <FilePath>.\Drivers\lcd1602.c</FilePath>
             </File>
+            <File>
+              <FileName>obstacle.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Drivers\obstacle.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -417,6 +422,11 @@
               <FileName>pid.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\App\pid.c</FilePath>
+            </File>
+            <File>
+              <FileName>agv.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\App\agv.c</FilePath>
             </File>
           </Files>
         </Group>

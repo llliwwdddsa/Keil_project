@@ -2,18 +2,23 @@
  * uart.c - 串口(蓝牙)接收驱动
  * 硬件: 蓝牙模块接 TTL 接口
  *      模块 TXD -> P3.0(RXD), 模块 RXD -> P3.1(TXD), VCC = 5V, GND
- * 说明: 接收使用 32 字节环形缓冲区:
+ * 说明: 接收使用 64 字节环形缓冲区(放在 idata):
  *       串口中断只负责把字节放进缓冲区, 主循环空闲时再取出来解析,
- *       这样电机运行、主循环忙的时候也不会丢命令
+ *       这样电机运行、LCD 刷新、主循环忙的时候也不会漏包;
+ *       9600bps 下约 1ms 一个字节, 64 字节可吸收约 60ms 的阻塞;
+ *       放 idata 不占用直接寻址的 DATA 内存, 给应用层留出空间
  */
 
 #include <REGX52.H>
 #include "uart.h"
 
-#define UART_RX_SIZE   32
+#define UART_RX_SIZE   64
 #define UART_RX_MASK   (UART_RX_SIZE - 1)
 
-static volatile unsigned char s_rxBuf[UART_RX_SIZE];
+/* 64 字节环形缓冲放在 idata(间接寻址 RAM), 不占直接寻址 DATA;
+ * 9600bps 下约 1ms 一个字节, 64 字节可吸收约 60ms 的主循环阻塞,
+ * 避免主循环短暂繁忙时漏收蓝牙数据包导致乱码/漏包 */
+static volatile unsigned char idata s_rxBuf[UART_RX_SIZE];
 static volatile unsigned char s_rxHead = 0;     /* 中断里写入 */
 static volatile unsigned char s_rxTail = 0;     /* 主循环读取 */
 

@@ -113,11 +113,13 @@ unsigned int Encoder_GetSpeedPps(unsigned char wheel, unsigned int nowMs)
 {
 	unsigned int period;
 	unsigned int last;
+	unsigned char ea;
 
+	ea = EA;                        /* 保存原中断状态, 结束后恢复 */
 	EA = 0;                         /* 关总中断, 防止读到中断更新了一半的 16 位数据 */
 	period = s_periodMs[wheel];
 	last = s_lastEdgeMs[wheel];
-	EA = 1;
+	EA = ea;
 
 	if (period == 0)
 	{

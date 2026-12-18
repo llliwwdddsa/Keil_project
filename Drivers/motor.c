@@ -3,7 +3,7 @@
  * 硬件连接(详见 Common/board_config.h):
  *   通道 A: EN1=P1.4, IN1=P1.2, IN2=P1.3
  *   通道 B: EN2=P1.5, IN3=P1.6, IN4=P1.7
- * 调速方式: 定时器0 每 100us 中断一次, 对 EN 脚做软件 PWM(约 500Hz, 20 级)
+ * 调速方式: 定时器0 每 100us 中断一次, 对 EN 脚做软件 PWM(约 250Hz, 40 级, 每级 2.5%)
  */
 
 #include "board_config.h"
@@ -38,9 +38,9 @@
 /* ---------- 模块内部状态 ---------- */
 static unsigned char s_leftSpeed  = 100;          /* 设定速度 0~100 */
 static unsigned char s_rightSpeed = 100;
-static volatile unsigned char s_leftTicks  = 0;   /* 当前占空比 0~20, 中断与主循环共用 */
-static volatile unsigned char s_rightTicks = 0;
-static unsigned char s_pwmTick = 0;               /* PWM 计数 0~19, 仅中断使用 */
+static volatile unsigned char s_leftTicks  = 0;   /* 当前占空比 0~PWM_STEPS, 中断与主循环共用 */
+static volatile unsigned char s_rightTicks = 0;  /* 当前占空比 0~PWM_STEPS, 中断与主循环共用 */
+static unsigned char s_pwmTick = 0;               /* PWM 计数 0~PWM_STEPS-1, 仅中断使用 */
 
 /*
  * 函数: Motor_SpeedToTicks

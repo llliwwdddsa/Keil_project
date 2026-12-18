@@ -1,14 +1,17 @@
 /*
- * main.c - 蓝牙遥控小车(5 字节定长帧 + 速度闭环 PID + LCD 调试显示)
+ * main.c - 蓝牙遥控/自巡航小车(6 字节定长帧 + 模式切换 + 开环速度补偿 + LCD 调试显示)
  * 蓝牙模块接线: 模块 VCC->VCC, GND->GND, TXD->P3.0, RXD->P3.1
  *
- * 数据包(手机 App 配置: 包头 1 字节 + 2 个数据字节 + 校验 1 字节 + 包尾 1 字节):
- *   A5 | CMD | SPEED | 校验 | 5A
+ * 数据包(手机 App 配置: 包头 1 字节 + 3 个数据字节 + 校验 1 字节 + 包尾 1 字节):
+ *   A5 | MODE | CMD | SPEED | 校验 | 5A
+ *   MODE  : 0=蓝牙控制(默认) 1=自巡航 2=循迹(预留, 当前停车)
  *   CMD   : 0=停止 1=前进 2=后退 3=左转 4=右转
  *   SPEED : 0=保持 1=加速一档 2=减速一档
  *   校验  : App 自动计算(累加和/异或均可, 固件都接受)
  *   按下移动键发对应 CMD, 松开发 00
  *   调速键按下时 SPEED 发 1/2, 松开以及平时必须发 0
+ *   自巡航模式下 CMD/SPEED 被忽略, 由 App/agv.c 自主直行避障;
+ *   切换模式时会先停车再切换, 上电默认蓝牙控制模式
  *
  * 控制方式(见 board_config.h 的 CAR_USE_PID):
  *   - CAR_USE_PID=0 开环控制(当前默认): 速度档位直接作为 PWM 占空比,
@@ -22,7 +25,8 @@
  *
  * LCD 调试显示(板上 J6 接口, RS=P1.0 RW=P1.1 E=P2.5 数据=P0):
  *   第一行: L:xxx R:xxx RPM   左/右轮实测转速(转/分)
- *   第二行: T:xxx D:xxx/xxx   目标转速 + 左/右 PWM 占空比(%)
+ *   第二行(蓝牙): T:xxx D:xxx/xxx   目标转速 + 左/右 PWM 占空比(%)
+ *   第二行(自巡航): AUTO S:x D:xx/xx 状态机状态 + 左/右 PWM 占空比(%)
  *   注意: P1.0/P1.1 同时是流水灯 L0/L1, 开启 LCD 后 L1/L2 状态灯不再驱动
  *
  * 注意:
@@ -37,6 +41,7 @@
 #include "tick.h"
 #include "encoder.h"
 #include "lcd1602.h"
+#include "agv.h"
 #if (CAR_USE_PID)
 #include "pid.h"
 #endif
@@ -75,7 +80,8 @@
 	#define STATUS_L2(v)    (LED_L2 = (v))
 #endif
 
-static unsigned char s_cmd = 0;                     /* 当前命令 0~4 */
+static unsigned char s_mode = BT_MODE_BT;           /* 运行模式 0=蓝牙 1=自巡航 2=循迹 */
+static unsigned char s_cmd = 0;                     /* 当前命令 0~4(仅蓝牙模式使用) */
 static unsigned char s_runSpeed = SPEED_DEFAULT;    /* 当前速度档位 50~100 */
 static unsigned char s_lastSpd = BT_SPEED_NONE;     /* 上一包的调速字节(边沿检测) */
 static unsigned int  s_lastPacketMs = 0;            /* 上一帧合法数据包的时间 */
@@ -237,6 +243,49 @@ static void Car_Execute(unsigned char cmd)
 }
 
 /*
+ * 函数: Car_SetMode
+ * 功能: 切换运行模式(0=蓝牙控制 1=自巡航 2=循迹预留)
+ * 说明: 切换时先停住当前动作并清空命令/调速状态, 防止切回蓝牙模式后
+ *       沿用旧命令突然开动;
+ *       进入自巡航时启动避障状态机; 离开自巡航时停车保持等待
+ */
+static void Car_SetMode(unsigned char mode)
+{
+	if (mode == s_mode)
+	{
+		return;
+	}
+
+	if (s_mode == BT_MODE_AUTO)
+	{
+		Agv_Stop();
+	}
+	else
+	{
+		Motor_Stop();
+	}
+
+	s_cmd = BT_CMD_STOP;
+	s_lastSpd = BT_SPEED_NONE;
+	s_dutyLeft = 0;
+	s_dutyRight = 0;
+#if (CAR_USE_PID)
+	PID_Reset(&s_pidLeft, 0);
+	PID_Reset(&s_pidRight, 0);
+#endif
+	STATUS_L1(1);
+	STATUS_L2(1);
+
+	s_mode = mode;
+
+	if (mode == BT_MODE_AUTO)
+	{
+		Agv_Start();                /* 启动自巡航: 直行 + 红外避障 */
+	}
+	/* BT_MODE_BT: 等 App 发运动命令; BT_MODE_LINE: 循迹预留, 保持停车 */
+}
+
+/*
  * 函数: Car_AdjustSpeed
  * 功能: 处理调速字节, 调整速度档位
  * 说明: 采用边沿触发, 只有调速字节发生变化时才动作一次:
@@ -358,6 +407,21 @@ static void Car_LcdShow3(unsigned int value)
 }
 
 /*
+ * 函数: Car_LcdShow2
+ * 功能: 在当前光标位置显示 2 位十进制数(超过 99 按 99 显示)
+ * 说明: 自巡航第二行只有 16 列, 占空比最多 2 位够用
+ */
+static void Car_LcdShow2(unsigned int value)
+{
+	if (value > 99U)
+	{
+		value = 99U;
+	}
+	LCD_ShowChar((unsigned char)('0' + (value / 10U) % 10U));
+	LCD_ShowChar((unsigned char)('0' + (value % 10U)));
+}
+
+/*
  * 函数: Car_UpdateLcd
  * 功能: 刷新 LCD 调试显示
  * 显示格式(单位 RPM, 20 脉冲/转 -> RPM = 脉冲/秒 * 3):
@@ -413,23 +477,45 @@ static void Car_UpdateLcd(unsigned int nowMs)
 	LCD_ShowChar('M');
 	LCD_ShowChar(' ');
 
-	/* 第二行: 目标转速 + 左右占空比(同样按实车左/右显示:
-	 * 实车左轮 = 逻辑右电机 s_dutyRight, 实车右轮 = 逻辑左电机 s_dutyLeft) */
+	/* 第二行:
+	 * 蓝牙模式: 目标转速 + 左右占空比(同样按实车左/右显示)
+	 * 自巡航模式: AUTO 状态机状态 + 当前左右占空比 */
 	LCD_SetCursor(0, 1);
-	LCD_ShowChar('T');
-	LCD_ShowChar(':');
-	Car_LcdShow3(targetRpm);
-	LCD_ShowChar(' ');
-	LCD_ShowChar('D');
-	LCD_ShowChar(':');
-	Car_LcdShow3((unsigned int)s_dutyRight);
-	LCD_ShowChar('/');
-	Car_LcdShow3((unsigned int)s_dutyLeft);
-	LCD_ShowChar(' ');
+	if (s_mode == BT_MODE_AUTO)
+	{
+		LCD_ShowChar('A');
+		LCD_ShowChar('U');
+		LCD_ShowChar('T');
+		LCD_ShowChar('O');
+		LCD_ShowChar(' ');
+		LCD_ShowChar('S');
+		LCD_ShowChar(':');
+		Car_LcdShow2((unsigned int)Agv_GetState());
+		LCD_ShowChar(' ');
+		LCD_ShowChar('D');
+		LCD_ShowChar(':');
+		Car_LcdShow2((unsigned int)Agv_GetDutyLeft());
+		LCD_ShowChar('/');
+		Car_LcdShow2((unsigned int)Agv_GetDutyRight());
+	}
+	else
+	{
+		LCD_ShowChar('T');
+		LCD_ShowChar(':');
+		Car_LcdShow3(targetRpm);
+		LCD_ShowChar(' ');
+		LCD_ShowChar('D');
+		LCD_ShowChar(':');
+		Car_LcdShow3((unsigned int)s_dutyRight);
+		LCD_ShowChar('/');
+		Car_LcdShow3((unsigned int)s_dutyLeft);
+		LCD_ShowChar(' ');
+	}
 }
 
 void main(void)
 {
+	unsigned char mode;
 	unsigned char cmd;
 	unsigned char spd;
 	unsigned int now;
@@ -441,6 +527,7 @@ void main(void)
 	Motor_Init();               /* 电机停转, 启动 PWM */
 	Tick_Init();                /* Timer2 1ms 时基 */
 	Encoder_Init();             /* 测速外部中断(P3.2/P3.3) */
+	Agv_Init();                 /* 避障红外/自巡航状态机初始化(电机保持停止) */
 #if (CAR_USE_PID)
 	PID_Reset(&s_pidLeft, 0);
 	PID_Reset(&s_pidRight, 0);
@@ -456,31 +543,40 @@ void main(void)
 	{
 		now = Tick_GetMs();
 
-		if (BT_Poll(&cmd, &spd))
+		if (BT_Poll(&mode, &cmd, &spd))
 		{
 			s_lastPacketMs = now;
 
-			if (spd == BT_SPEED_NONE)
+			if (mode != s_mode)
 			{
-				Car_AdjustSpeed(spd);   /* 普通包: 复位调速边沿状态 */
+				Car_SetMode(mode);      /* 模式变化: 先停车再切换 */
+			}
 
-				if (cmd != s_cmd)   /* 命令变化才执行, 重复包只刷新超时 */
+			if (s_mode == BT_MODE_BT)
+			{
+				if (spd == BT_SPEED_NONE)
 				{
-					s_cmd = cmd;
-					Car_Execute(s_cmd);
+					Car_AdjustSpeed(spd);   /* 普通包: 复位调速边沿状态 */
+
+					if (cmd != s_cmd)   /* 命令变化才执行, 重复包只刷新超时 */
+					{
+						s_cmd = cmd;
+						Car_Execute(s_cmd);
+					}
+				}
+				else
+				{
+					/* 调速包(SPEED=1/2): 只调速, 不改变运动命令。
+					 * App 的调速按键包里 CMD 可能是 0, 若照常执行会把车停掉,
+					 * 所以这里忽略该包的 CMD, 保持当前动作。
+					 */
+					Car_AdjustSpeed(spd);
 				}
 			}
-			else
-			{
-				/* 调速包(SPEED=1/2): 只调速, 不改变运动命令。
-				 * App 的调速按键包里 CMD 可能是 0, 若照常执行会把车停掉,
-				 * 所以这里忽略该包的 CMD, 保持当前动作。
-				 */
-				Car_AdjustSpeed(spd);
-			}
+			/* 自巡航/循迹模式: 忽略该包的 CMD/SPEED */
 		}
 #if (RX_TIMEOUT_MS > 0)
-		else if (s_cmd != 0)
+		else if (s_mode == BT_MODE_BT && s_cmd != 0)
 		{
 			if ((unsigned int)(now - s_lastPacketMs) > RX_TIMEOUT_MS)
 			{
@@ -499,12 +595,19 @@ void main(void)
 		}
 #endif
 
+		/* 自巡航模式: 每次循环更新避障状态机(内部 10ms 步进, 非阻塞) */
+		if (s_mode == BT_MODE_AUTO)
+		{
+			now = Tick_GetMs();
+			Agv_Update(now);
+		}
+
 #if (CAR_USE_PID)
 		/* 速度闭环: 运动期间每 PID_PERIOD_MS 更新一次占空比
 		 * 注意: 这里重新读一次时间, 因为上面 Car_Execute 刚把 s_lastPidMs
 		 *       设为更新的时间; 若用循环开头较早的 now 会下溢导致立即误触发
 		 */
-		if (s_cmd != BT_CMD_STOP)
+		if (s_mode == BT_MODE_BT && s_cmd != BT_CMD_STOP)
 		{
 			now = Tick_GetMs();
 			if ((unsigned int)(now - s_lastPidMs) >= PID_PERIOD_MS)

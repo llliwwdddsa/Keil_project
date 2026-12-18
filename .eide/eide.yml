@@ -23,10 +23,12 @@ virtualFolder:
         - path: Drivers/motor.c
         - path: Drivers/encoder.c
         - path: Drivers/lcd1602.c
+        - path: Drivers/obstacle.c
       folders: []
     - name: App
       files:
         - path: App/pid.c
+        - path: App/agv.c
       folders: []
 dependenceList: []
 outDir: build

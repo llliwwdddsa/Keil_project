@@ -3,7 +3,7 @@
  * 硬件: AT89C52 的 Timer2, 16 位自动重装模式
  * 参数: 11.0592MHz 晶振, 12T 模式, 1 个计数约 1.085us
  *       1ms 需要约 922 个计数, 重装值 = 65536 - 922 = 64614 = 0xFC66
- * 说明: 用于蓝牙超时、PID 周期、测速周期测量
+ * 说明: 用于蓝牙超时、测速周期测量(以及可选的 PID 周期)
  */
 
 #include <REGX52.H>
@@ -36,15 +36,18 @@ void Tick_Init(void)
 /*
  * 函数: Tick_GetMs
  * 功能: 读取当前毫秒计数
- * 说明: 关闭总中断再读, 防止 16 位数据读到一半被中断改写
+ * 说明: 关闭总中断再读, 防止 16 位数据读到一半被中断改写;
+ *       结束后恢复原 EA 状态, 避免在中断里调用时误开总中断
  */
 unsigned int Tick_GetMs(void)
 {
 	unsigned int ms;
+	unsigned char ea;
 
+	ea = EA;                        /* 保存原中断状态 */
 	EA = 0;
 	ms = g_tickMs;
-	EA = 1;
+	EA = ea;
 
 	return ms;
 }

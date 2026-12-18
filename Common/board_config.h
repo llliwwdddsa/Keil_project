@@ -93,6 +93,31 @@ sbit LCD_E  = P2 ^ 5;               /* LCD 使能 */
 #define ENCODER_SWAP_LR     1       /* 0=右轮接 INT0(P3.2)/左轮接 INT1(P3.3); 1=左右对调(当前接线) */
 #define ENCODER_DISC_SLOTS  20      /* 码盘格数(每转脉冲数) */
 
+/* ---------- 红外避障传感器(自巡航模式使用) ----------
+ * 底盘 J5 的 OUT3/OUT4 -> 实验板 P3.4/P3.5:
+ *   默认: 左避障 -> P3.5(OUT4), 右避障 -> P3.4(OUT3)
+ *   输出低电平 = 检测到障碍(厂家程序"有信号为0")
+ * 若实测左右相反(手挡左边却检测成右边), 把 OBSTACLE_SWAP_LR 置 1
+ * 注意: P3.4/P3.5 与板上矩阵键盘共用, 自巡航运行中不要按板上按键
+ */
+#define OBSTACLE_SWAP_LR        0
+#if (OBSTACLE_SWAP_LR == 0)
+sbit OBSTACLE_LEFT  = P3 ^ 5;
+sbit OBSTACLE_RIGHT = P3 ^ 4;
+#else
+sbit OBSTACLE_LEFT  = P3 ^ 4;
+sbit OBSTACLE_RIGHT = P3 ^ 5;
+#endif
+#define OBSTACLE_BLOCKED_LEVEL  0   /* 低电平 = 有障碍 */
+
+/* ---------- 自巡航避障转向映射 ----------
+ * 0 = 正常: Motor_TurnLeft() 实车左转, Motor_TurnRight() 实车右转
+ *     (当前小车直行 1.0 的蓝牙左右转已按此验证正常)
+ * 1 = 交换(仅当以后改了电机接线/左右映射、实测转弯方向相反时改 1)
+ * 实测自巡航时如果"哪边有障碍往哪边转", 检查这个宏; 当前应为 0
+ */
+#define AGV_TURN_SWAP_LR        0
+
 /* ---------- 控制方式与开环速度补偿 ----------
  * CAR_USE_PID:
  *   1 = 双轮速度闭环 PID(用编码器测速反馈)
