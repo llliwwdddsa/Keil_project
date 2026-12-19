@@ -12,7 +12,8 @@
  *      且前距连续确认小 -> 后退直到前方拉开(或最长 1s), 而不是左右来回摆;
  *   4) 舵机扫描仍只做持续卡死的兜底, 平时保持中位, 有 5s 冷却;
  *   5) 转弯堵转保护: 利用测速码盘累计脉冲, 只在 TURN/ASSIST 转弯状态检测;
- *      两轮脉冲合计 400ms 无变化(且运行中见过码盘脉冲)判堵转 -> 退出转弯,
+ *      TURN 两轮合计 400ms 无变化、ASSIST 300ms 无变化(覆盖 350ms V 角小转),
+ *      且运行中见过码盘脉冲, 判堵转 -> 退出转弯,
  *      按每轮约 10 脉冲(约10cm, 最长 900ms)定距后退 -> 按红外选方向再转,
  *      绝不直接直行; 不依赖超声波前距(低矮障碍可能测不到);
  *      AGV_STALL_DETECT_ENABLE=0 可一键关闭, 退回原 1500ms 超时保护。
@@ -26,10 +27,11 @@
  *   IDLE             停车                            仅 Agv_Start/Stop
  *   CRUISE           直行 55%                        单侧红外 -> StartAvoidTurn 进入 TURN_LEFT/RIGHT
  *                    两侧红外 -> 连续稳定 15 步(150ms)后用最近前距验证:
- *                      前距明确 >25cm -> 判为误触发, 800ms 冷却继续直行
+ *                      前距明确 >25cm -> 判为误触发, 800ms 冷却继续直行(最多忽略 2 次)
+ *                      连续忽略超限仍双灯挡 -> 停车舵机扫描两侧确认(防低矮障碍)
  *                      前距 <=25cm 或无效 -> BACK(前距可清则退够最短即出)
- *   TURN_LEFT        实车左转 50%(右轮刹/左轮进)    前 300ms 锁定忽略传感器变化;
- *   TURN_RIGHT       实车右转 50%(镜像)             锁定期后原障碍侧清除 -> CRUISE;
+ *   TURN_LEFT        实车左转 60%(右轮刹/左轮进)    前 300ms 锁定忽略传感器变化;
+ *   TURN_RIGHT       实车右转 60%(镜像)             锁定期后原障碍侧清除 -> CRUISE;
  *                                                     两侧都挡 -> BACK;
  *                                                     单侧一直不清 -> 1500ms 后 BACK
  *                    两侧脱困长转(s_turnEscape=1,    固定锁 600ms 后:
@@ -47,7 +49,7 @@
  *   SCAN_RIGHT       舵机右转, 等 350ms 后测距       测完 -> 舵机回中 -> 按距离决策:
  *                                                       两侧都 <20cm -> ASSIST_BACK
  *                                                       否则 -> 距离大的一侧 ASSIST_LEFT/RIGHT
- *   ASSIST_LEFT/RIGHT 固定小角度转弯 50%, 550ms       到时 -> CRUISE
+ *   ASSIST_LEFT/RIGHT 固定小角度转弯 60%, 550ms       到时 -> CRUISE
  *   ASSIST_BACK      后退 50%, 550ms                  到时 -> CRUISE
  *
  * 左右交替振荡识别(Agv_StartAvoidTurn):
@@ -83,7 +85,7 @@
 
 /* ---------- 可调参数 ---------- */
 #define AGV_SPEED_PERCENT        55     /* 自巡航直行占空比(%) */
-#define AGV_TURN_PERCENT         50     /* 避障转弯外侧轮占空比(%) */
+#define AGV_TURN_PERCENT         60     /* 避障转弯外侧轮占空比(%, 原50偏低, L293D压降/负载下可能转不动) */
 #define AGV_BACK_PERCENT         50     /* 后退占空比(%) */
 #define AGV_ASSIST_BACK_PERCENT  50     /* 舵机辅助后退占空比(%) */
 
@@ -104,12 +106,14 @@
 
 #define AGV_BOTH_CONFIRM_STEPS   15     /* 两灯连续 15 步(150ms)才用前距验证 */
 #define AGV_BOTH_IGNORE_STEPS    80     /* 判定误触发后忽略双灯 80 步(800ms) */
+#define AGV_BOTH_IGNORE_MAX      2      /* 双灯连续误触发最多忽略次数, 超过后强制舵机扫描确认 */
 
 #define AGV_OSC_WINDOW_MS        1500   /* 左右反向转弯统计时间窗(ms) */
 #define AGV_OSC_REVERSALS        2      /* 窗口内反向 2 次判为交替振荡 */
 
 #define AGV_STALL_DETECT_ENABLE  1      /* 1=启用转弯堵转检测(需测速码盘正常, 0=关闭) */
-#define AGV_STALL_TIMEOUT_MS     400    /* 转弯中两轮合计脉冲 400ms 无变化判堵转 */
+#define AGV_STALL_TIMEOUT_MS     400    /* TURN 转弯中两轮合计脉冲 400ms 无变化判堵转 */
+#define AGV_STALL_ASSIST_TIMEOUT_MS 300 /* ASSIST 辅助转 300ms 无脉冲判堵转(需小于 V 角小转 350ms) */
 #define AGV_STALL_BACK_PULSES    10     /* 堵转后退距离(每轮约脉冲数, 约10cm) */
 #define AGV_STALL_BACK_MAX_MS    900    /* 堵转后退最长时间(ms), 防无脉冲时一直退 */
 
@@ -158,6 +162,7 @@ static unsigned char s_escapeDir = 0;       /* 脱困长转方向: 0=左 1=右 */
 
 static unsigned char s_bothCnt = 0;         /* 两灯连续稳定步数 */
 static unsigned char s_bothIgnoreSteps = 0; /* 双灯误判冷却剩余步数 */
+static unsigned char s_bothIgnoreCount = 0; /* 连续误触发忽略次数(超过上限强制扫描) */
 static unsigned char s_stuckSteps = 0;      /* 双灯持续累计步数 */
 
 static unsigned int idata s_lastScanMs = 0;      /* 上次舵机扫描开始时间 */
@@ -349,6 +354,7 @@ static void Agv_EnterState(unsigned char state, unsigned int nowMs)
 	case AGV_ST_CRUISE:
 		Agv_ApplyForward();
 		s_bothCnt = 0;
+		s_bothIgnoreCount = 0;
 		s_turnEscape = 0;
 		s_vTurnActive = 0;
 		s_vTurnRepeats = 0;
@@ -373,6 +379,10 @@ static void Agv_EnterState(unsigned char state, unsigned int nowMs)
 		Servo_SetPosition(SERVO_POS_LEFT);
 		s_scanMeasured = 0;
 		s_scanStarted = 0;
+		/* 扫描可能打断 V 角/堵转后退, 清掉原因标志防后续误用 */
+		s_backFromV = 0;
+		s_backFromStall = 0;
+		s_turnEscape = 0;
 		break;
 
 	case AGV_ST_SCAN_RIGHT:
@@ -614,8 +624,26 @@ static void Agv_UpdateCruise(unsigned int nowMs)
 		s_bothCnt = 0;
 		if (Agv_FrontFar(nowMs))
 		{
-			/* 前方明确有距离: 判为误触发/侧面障碍, 不停车, 冷却后继续 */
-			s_bothIgnoreSteps = AGV_BOTH_IGNORE_STEPS;
+			if (s_bothIgnoreCount < AGV_BOTH_IGNORE_MAX)
+			{
+				/* 前方明确有距离: 先判为误触发/侧面障碍, 不停车, 冷却后继续 */
+				s_bothIgnoreCount++;
+				s_bothIgnoreSteps = AGV_BOTH_IGNORE_STEPS;
+				return;
+			}
+			if (s_scanDone &&
+				(unsigned int)(nowMs - s_lastScanMs) < AGV_SCAN_COOLDOWN_MS)
+			{
+				/* 还在扫描冷却期: 再直行一个冷却窗口, 冷却结束仍双灯挡再扫 */
+				s_bothIgnoreSteps = AGV_BOTH_IGNORE_STEPS;
+				return;
+			}
+			/* 连续多次双灯亮但前距仍远: 不再一直直行, 停车舵机扫描两侧,
+			 * 防低矮障碍(超声波测不到)被车头一直顶着走 */
+			s_bothIgnoreCount = 0;
+			s_lastScanMs = nowMs;
+			s_scanDone = 1;
+			Agv_EnterState(AGV_ST_SCAN_LEFT, nowMs);
 			return;
 		}
 		Agv_EnterState(AGV_ST_BACK, nowMs);
@@ -623,6 +651,7 @@ static void Agv_UpdateCruise(unsigned int nowMs)
 	}
 
 	s_bothCnt = 0;
+	s_bothIgnoreCount = 0;
 	if (s_rightStable)
 	{
 		Agv_StartAvoidTurn(AGV_ST_TURN_LEFT, nowMs);
@@ -824,8 +853,9 @@ static void Agv_UpdateBack(unsigned int nowMs, unsigned int elapsed)
 		return;
 	}
 
-	/* 两侧仍都挡: 前距已经明确拉开则回直行, 否则固定方向长转脱困 */
-	if (Agv_FrontFar(nowMs))
+	/* 两侧仍都挡: 前距达到清障阈值(>=35cm)才回直行; 26~34cm 虽 >25 但不够
+	 * 安全, 仍按固定方向长转脱困, 防止又向前顶回障碍 */
+	if (frontClear)
 	{
 		Agv_EnterState(AGV_ST_CRUISE, nowMs);
 		s_bothIgnoreSteps = AGV_BOTH_IGNORE_STEPS;
@@ -1001,6 +1031,7 @@ void Agv_Init(void)
 	s_escapeDir = 0;
 	s_bothCnt = 0;
 	s_bothIgnoreSteps = 0;
+	s_bothIgnoreCount = 0;
 	s_stuckSteps = 0;
 	s_lastScanMs = 0;
 	s_scanDone = 0;
@@ -1054,6 +1085,7 @@ void Agv_Start(void)
 	s_escapeDir = 0;
 	s_bothCnt = 0;
 	s_bothIgnoreSteps = 0;
+	s_bothIgnoreCount = 0;
 	s_stuckSteps = 0;
 	s_lastScanMs = 0;
 	s_scanDone = 0;
@@ -1104,6 +1136,7 @@ void Agv_Stop(void)
 	s_turnEscape = 0;
 	s_bothCnt = 0;
 	s_bothIgnoreSteps = 0;
+	s_bothIgnoreCount = 0;
 	s_stuckSteps = 0;
 	s_scanMeasured = 0;
 	s_scanStarted = 0;
@@ -1126,6 +1159,7 @@ void Agv_Update(unsigned int nowMs)
 {
 	unsigned int elapsed;
 	unsigned int curPulse;
+	unsigned int stallTimeout;
 
 	if (s_state == AGV_ST_IDLE)
 	{
@@ -1161,13 +1195,22 @@ void Agv_Update(unsigned int nowMs)
 	if (s_state == AGV_ST_TURN_LEFT || s_state == AGV_ST_TURN_RIGHT ||
 		s_state == AGV_ST_ASSIST_LEFT || s_state == AGV_ST_ASSIST_RIGHT)
 	{
+		if (s_state == AGV_ST_ASSIST_LEFT || s_state == AGV_ST_ASSIST_RIGHT)
+		{
+			/* 辅助转(含 350ms V 角小转)用更短阈值, 否则还没判堵转就已到点 */
+			stallTimeout = AGV_STALL_ASSIST_TIMEOUT_MS;
+		}
+		else
+		{
+			stallTimeout = AGV_STALL_TIMEOUT_MS;
+		}
 		if (curPulse != s_stallLastCount)
 		{
 			s_stallLastCount = curPulse;
 			s_stallLastChangeMs = nowMs;
 		}
 		else if (AGV_STALL_DETECT_ENABLE && s_encoderSeen &&
-			(unsigned int)(nowMs - s_stallLastChangeMs) >= AGV_STALL_TIMEOUT_MS)
+			(unsigned int)(nowMs - s_stallLastChangeMs) >= stallTimeout)
 		{
 			/* 转弯中轮子长时间不转: 判堵转, 退出转弯, 定距后退再转 */
 			if (s_state == AGV_ST_TURN_LEFT || s_state == AGV_ST_ASSIST_LEFT)
