@@ -79,8 +79,36 @@ static unsigned char LCD_WaitBusy(void)
 }
 
 /*
+ * 函数: LCD_WriteRaw
+ * 功能: 不检查忙标志, 直接向 LCD 写一个字节(仅初始化阶段使用)
+ * 参数: value  - 要写的字节
+ *       isData - 0=命令, 1=数据
+ * 说明: 上电初始化时 LCD 尚未进入正常工作状态, 读忙标志可能一直为 1
+ *       (之前实现会把 s_lcdPresent 清 0, 导致 LCD 永远不初始化/不显示);
+ *       所以初始化按厂家时序: 不读忙, 每步固定延时
+ */
+static void LCD_WriteRaw(unsigned char value, unsigned char isData)
+{
+	LCD_DATA = value;
+	if (isData)
+	{
+		LCD_RS = 1;
+	}
+	else
+	{
+		LCD_RS = 0;
+	}
+	LCD_RW = 0;
+	LCD_DelaySmall();
+	LCD_E = 1;
+	LCD_DelaySmall();
+	LCD_E = 0;
+	LCD_DelaySmall();
+}
+
+/*
  * 函数: LCD_Write
- * 功能: 写一个命令或数据字节
+ * 功能: 写一个命令或数据字节(先检查忙标志, 仅初始化完成后使用)
  * 参数: value  - 要写的字节
  *       isData - 0=命令, 1=数据
  */
@@ -96,21 +124,7 @@ static void LCD_Write(unsigned char value, unsigned char isData)
 		s_lcdPresent = 0;           /* 超时: 认为 LCD 未接, 以后不再刷新 */
 		return;
 	}
-
-	LCD_DATA = value;
-	if (isData)
-	{
-		LCD_RS = 1;
-	}
-	else
-	{
-		LCD_RS = 0;
-	}
-	LCD_RW = 0;
-	LCD_DelaySmall();
-	LCD_E = 1;
-	LCD_DelaySmall();
-	LCD_E = 0;
+	LCD_WriteRaw(value, isData);
 }
 
 /*
@@ -129,17 +143,22 @@ void LCD_Init(void)
 
 	LCD_DelayMs(50);                /* 等 LCD 上电复位稳定 */
 
-	LCD_Write(0x38, 0);             /* 8 位数据口, 2 行, 5x8 点阵 */
+	/* 初始化阶段不读忙标志(此时 LCD 可能未就绪/读忙不可靠), 用固定延时 */
+	LCD_WriteRaw(0x38, 0);          /* 8 位数据口, 2 行, 5x8 点阵 */
 	LCD_DelayMs(5);
-	LCD_Write(0x38, 0);
+	LCD_WriteRaw(0x38, 0);
 	LCD_DelayMs(1);
-	LCD_Write(0x38, 0);
+	LCD_WriteRaw(0x38, 0);
+	LCD_DelayMs(1);
 
-	LCD_Write(0x08, 0);             /* 关显示 */
-	LCD_Write(0x01, 0);             /* 清屏 */
+	LCD_WriteRaw(0x08, 0);          /* 关显示 */
+	LCD_DelayMs(1);
+	LCD_WriteRaw(0x01, 0);          /* 清屏(需约 1.5ms) */
 	LCD_DelayMs(2);
-	LCD_Write(0x06, 0);             /* 地址自动加 1, 画面不移动 */
-	LCD_Write(0x0C, 0);             /* 开显示, 不显示光标 */
+	LCD_WriteRaw(0x06, 0);          /* 地址自动加 1, 画面不移动 */
+	LCD_DelayMs(1);
+	LCD_WriteRaw(0x0C, 0);          /* 开显示, 不显示光标 */
+	LCD_DelayMs(1);
 }
 
 /*

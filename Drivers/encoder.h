@@ -7,7 +7,8 @@
  *       右轮 D0 -> P3.2(INT0), 左轮 D0 -> P3.3(INT1)
  *       可用 board_config.h 的 ENCODER_SWAP_LR 对调左右
  * 原理: 码盘每转过一格, D0 产生一个下降沿; 外部中断里读取 1ms 时基
- *       记录脉冲时刻并算出周期, 主循环只读结果。
+ *       记录脉冲时刻并算出周期, 主循环只读结果; 同时累计脉冲总数,
+ *       供避障估算后退距离(1脉冲约1cm)和检测转弯堵转。
  * 注意: 必须在 Tick_Init() 之后调用 Encoder_Init()
  */
 
@@ -25,5 +26,14 @@ void Encoder_Init(void);
  * 返回: 速度(脉冲/秒); 长时间没有脉冲(停转)返回 0
  */
 unsigned int Encoder_GetSpeedPps(unsigned char wheel, unsigned int nowMs);
+
+/*
+ * 函数: Encoder_GetPulseCount
+ * 功能: 取某侧车轮自初始化以来的累计脉冲数
+ * 参数: wheel - ENC_LEFT / ENC_RIGHT
+ * 返回: 16 位累计脉冲数; 调用者用两次采样差值估算距离
+ * 说明: 脉冲计数不区分正反转; 关中断读取保证 16 位一致
+ */
+unsigned int Encoder_GetPulseCount(unsigned char wheel);
 
 #endif

@@ -56,7 +56,7 @@
 #define RX_TIMEOUT_MS   250
 
 /* ---------- 速度调节参数 ---------- */
-#define SPEED_DEFAULT   100     /* 上电默认速度档位(%) */
+#define SPEED_DEFAULT   80      /* 上电默认速度档位(%), 降低一部分留余量/防电压跌落 */
 #define SPEED_MIN       50      /* 最低速度档位(%) */
 #define SPEED_MAX       100     /* 最高速度档位(%) */
 #define SPEED_STEP      10      /* 每按一次调速键变化量(%) */
