@@ -4,10 +4,14 @@
  *   通道 A: EN1=P1.4, IN1=P1.2, IN2=P1.3
  *   通道 B: EN2=P1.5, IN3=P1.6, IN4=P1.7
  * 调速方式: 定时器0 每 100us 中断一次, 对 EN 脚做软件 PWM(约 250Hz, 40 级, 每级 2.5%)
+ * 定时器共享: 同一个 100us 中断还驱动舵机 PWM 和超声波 Echo 计数, 三者共用 Timer0,
+ *             中断里必须用宏内联, 禁止调用函数(否则保存寄存器会超过 100us 周期)
  */
 
 #include "board_config.h"
 #include "motor.h"
+#include "servo.h"
+#include "ultrasonic.h"
 
 /* ---------- 左右轮到 L293D 通道的映射 ---------- */
 #if (MOTOR_LEFT_CHANNEL == 0)
@@ -323,4 +327,9 @@ void Timer0_ISR(void) interrupt 1
 	{
 		RIGHT_EN = 0;
 	}
+
+	/* 同一个 100us 节拍驱动舵机(P2.7)和超声波 Echo 计时:
+	 * 必须用宏内联, 不能在中断里调用函数 */
+	SERVO_ISR_TICK_100US();
+	ULTRASONIC_ISR_TICK_100US();
 }

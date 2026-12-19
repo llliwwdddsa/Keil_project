@@ -24,6 +24,8 @@ virtualFolder:
         - path: Drivers/encoder.c
         - path: Drivers/lcd1602.c
         - path: Drivers/obstacle.c
+        - path: Drivers/servo.c
+        - path: Drivers/ultrasonic.c
       folders: []
     - name: App
       files:

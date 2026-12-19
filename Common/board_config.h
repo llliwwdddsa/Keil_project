@@ -110,6 +110,43 @@ sbit OBSTACLE_RIGHT = P3 ^ 5;
 #endif
 #define OBSTACLE_BLOCKED_LEVEL  0   /* 低电平 = 有障碍 */
 
+/* ---------- HC-SR04 超声波测距(自巡航模式使用) ----------
+ * 硬件: 底盘 J4(HC-SR04 座) -> 实验板 P2.1(Trig) / P2.0(Echo)
+ *       (与厂家代码 TX=P2_1(Trig), RX=P2_0(Echo) 一致)
+ * 说明: P2.0/P2.1 同时经 10K 上拉接 PCF8591, 本项目不用 I2C, 不影响测距
+ * 测距: Timer0 每 100us 对 Echo 高电平计数(与电机 PWM/舵机共用节拍),
+ *       cm = ticks * 50 / 29, 160 tick(16ms≈2.75m)超时返回 255(远/无回波)
+ */
+sbit ULTRASONIC_TRIG = P2 ^ 1;      /* 触发 Trig */
+sbit ULTRASONIC_ECHO = P2 ^ 0;      /* 回波 Echo */
+#define ULTRASONIC_TIMEOUT_TICKS   160  /* Echo 超时计数(160*100us=16ms) */
+#define ULTRASONIC_RISE_TIMEOUT_MS 5    /* 等 Echo 上升沿超时(ms), 模块未接也不卡死 */
+#define ULTRASONIC_MIN_INTERVAL_MS 60   /* 两次触发最小间隔(ms), 模块要求 >60ms */
+#define ULTRASONIC_DIST_FAR        255  /* 无效/无回波/超量程返回值(cm) */
+
+/* ---------- 舵机云台(固定前向, 仅卡死时左右扫描) ----------
+ * 信号线接实验板 P2.7(同厂家舵机例程 Sevro_moto_pwm = P2_7)
+ * 舵机线色: 暗灰=GND, 红=VCC 4.8~5.2V, 橙黄=信号; 接反会烧舵机
+ * 由 Timer0 100us 节拍内联产生 50Hz PWM(20ms 周期 = 200 片):
+ *   5tick=0.5ms(左), 14tick=1.4ms(中), 23tick=2.3ms(右)
+ * 默认 0: 5tick=左, 23tick=右(与厂家例程一致);
+ * 若实物舵机左右方向相反, 把 SERVO_SWAP_LR 置 1 交换左右脉宽
+ * 注意: P2.7 原为数码管 WE 锁存, 本项目不用数码管; 平时停在中位
+ */
+sbit SERVO_PWM = P2 ^ 7;
+#define SERVO_PERIOD_TICKS      200     /* 20ms(50Hz) */
+#define SERVO_CENTER_TICKS      14      /* 居中(约 1.4ms) */
+#define SERVO_SWAP_LR           0       /* 0=5 左/23 右(默认); 1=交换(按实物方向调) */
+#if (SERVO_SWAP_LR == 0)
+#define SERVO_LEFT_TICKS        5
+#define SERVO_RIGHT_TICKS       23
+#else
+#define SERVO_LEFT_TICKS        23
+#define SERVO_RIGHT_TICKS       5
+#endif
+#define SERVO_MOVE_MIN_TICKS    5       /* 软件限幅, 防配置越界 */
+#define SERVO_MOVE_MAX_TICKS    25
+
 /* ---------- 自巡航避障转向映射 ----------
  * 0 = 正常: Motor_TurnLeft() 实车左转, Motor_TurnRight() 实车右转
  *     (当前小车直行 1.0 的蓝牙左右转已按此验证正常)
