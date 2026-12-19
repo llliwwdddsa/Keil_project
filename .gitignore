@@ -10,6 +10,11 @@
 /obj
 /out
 
+# keil build products
+/Objects/
+/Listings/
+/build_keil.log
+
 # eide template
 *.ept
 *.eide-template
