@@ -86,9 +86,9 @@ sbit LCD_E  = P2 ^ 5;               /* LCD 使能 */
  *   左轮测速 D0 -> P3.2(INT0)
  *   右轮测速 D0 -> P3.3(INT1)
  *   (与厂家注释的右/左相反, 所以下面 ENCODER_SWAP_LR 置 1)
- * 注意: 使用测速时必须拔掉底盘 J5 排线! 循迹传感器的 OUT1/OUT2 也接在
- *       P3.2/P3.3 上, 不拔会干扰测速脉冲; 板上 IR1838 也在 P3.2,
- *       测速时不要再用红外遥控
+ * 注意: P3.2/P3.3 专用于测速码盘 D0; 循迹传感器已改接 P3.6/P3.7(见下),
+ *       两者不再共用引脚, 测速/自巡航/循迹可直接切换, 不用再拔换码盘线;
+ *       但板上 IR1838 也在 P3.2, 测速时不要再用红外遥控
  */
 #define ENCODER_SWAP_LR     1       /* 0=右轮接 INT0(P3.2)/左轮接 INT1(P3.3); 1=左右对调(当前接线) */
 #define ENCODER_DISC_SLOTS  20      /* 码盘格数(每转脉冲数) */
@@ -109,6 +109,29 @@ sbit OBSTACLE_LEFT  = P3 ^ 4;
 sbit OBSTACLE_RIGHT = P3 ^ 5;
 #endif
 #define OBSTACLE_BLOCKED_LEVEL  0   /* 低电平 = 有障碍 */
+
+/* ---------- 循迹传感器(改接 P3.6/P3.7, 与测速码盘 P3.2/P3.3 彻底分开) ----------
+ * 接线(仅循迹模式使用, 需把循迹线从 P3.2/P3.3 改插到 P3.6/P3.7):
+ *   默认(TRACK_SWAP_LR=0): 左循迹 OUT2 -> P3.6, 右循迹 OUT1 -> P3.7
+ *   若实测左右相反(手挡左边却判成右边), 把 TRACK_SWAP_LR 置 1
+ *   测速码盘 D0 仍留在 P3.2(INT0)/P3.3(INT1), 不用再拔线, 互不干扰
+ * 输出电平(厂家教学资料): 白底反光强 -> 输出低电平 0;
+ *                        压到黑线反光弱 -> 输出高电平 1(黑线检测有效电平)
+ * 若实物模块输出相反, 把 TRACK_LINE_ACTIVE_LEVEL 改成 0
+ * 注意:
+ *   1. P3.6/P3.7 与矩阵键盘行、独立按键 K3/K4 共用: 循迹运行中不要按这些键;
+ *   2. P3.6/P3.7 不是外部中断脚, 循迹只用普通 IO 读电平, 足够使用;
+ *   3. 循迹不再占用 P3.2/P3.3, 不关闭测速中断, 各模式可随时切换不用换线。
+ */
+#define TRACK_SWAP_LR           0
+#define TRACK_LINE_ACTIVE_LEVEL 1
+#if (TRACK_SWAP_LR == 0)
+sbit TRACK_LEFT  = P3 ^ 6;      /* 左循迹: J5 OUT2 */
+sbit TRACK_RIGHT = P3 ^ 7;      /* 右循迹: J5 OUT1 */
+#else
+sbit TRACK_LEFT  = P3 ^ 7;      /* 左循迹: J5 OUT1 */
+sbit TRACK_RIGHT = P3 ^ 6;      /* 右循迹: J5 OUT2 */
+#endif
 
 /* ---------- HC-SR04 超声波测距(自巡航模式使用) ----------
  * 硬件: 底盘 J4(HC-SR04 座) -> 实验板 P2.1(Trig) / P2.0(Echo)

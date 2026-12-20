@@ -268,7 +268,6 @@ void Motor_TurnRight(void)
 	s_rightTicks = Motor_GetTurnTicks();
 }
 
-
 /*
  * 函数: Motor_Stop
  * 功能: 停止电机(关闭 EN, 自由滑行)

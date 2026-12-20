@@ -4,7 +4,7 @@
 /*
  * bt.h - 蓝牙 6 字节数据包解析(模式 + 命令 + 调速)
  * 数据包: 0xA5 | MODE | CMD | SPEED | 校验 | 0x5A
- *   MODE  : 0=蓝牙控制(默认) 1=自巡航 2=循迹(预留)
+ *   MODE  : 0=蓝牙控制(默认) 1=自巡航 2=循迹(两路红外跟黑线)
  *   CMD   : 0=停止 1=前进 2=后退 3=左转 4=右转
  *   SPEED : 0=保持 1=加速一档 2=减速一档
  *   校验  : App 自动计算; 固件兼容 MODE+CMD+SPEED 的累加和/异或,
@@ -17,12 +17,12 @@
  *   3. 调速键: MODE 保持 0, 加速键按下 SPEED=1, 减速键按下 SPEED=2,
  *      两个键松开(以及平时)SPEED 必须发 0, 否则松开后还会继续加减速
  *   4. 模式键: MODE 发 0/1/2 切换蓝牙/自巡航/循迹;
- *      自巡航模式下 CMD/SPEED 被忽略; 循迹模式当前保持停车
+ *      自巡航/循迹模式下 CMD/SPEED 被忽略, 航迹由对应状态机自动控制
  */
 
 #define BT_MODE_BT        0     /* 蓝牙遥控(上电默认) */
 #define BT_MODE_AUTO      1     /* 自巡航: 自动前进 + 红外避障 */
-#define BT_MODE_LINE      2     /* 循迹(预留, 当前停车) */
+#define BT_MODE_LINE      2     /* 循迹: 两路红外跟黑线 */
 #define BT_MODE_MAX       2
 
 #define BT_CMD_STOP        0

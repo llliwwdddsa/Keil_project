@@ -4,13 +4,14 @@
  *
  * 数据包(手机 App 配置: 包头 1 字节 + 3 个数据字节 + 校验 1 字节 + 包尾 1 字节):
  *   A5 | MODE | CMD | SPEED | 校验 | 5A
- *   MODE  : 0=蓝牙控制(默认) 1=自巡航 2=循迹(预留, 当前停车)
+ *   MODE  : 0=蓝牙控制(默认) 1=自巡航 2=循迹(两路红外跟黑线)
  *   CMD   : 0=停止 1=前进 2=后退 3=左转 4=右转
  *   SPEED : 0=保持 1=加速一档 2=减速一档
  *   校验  : App 自动计算(累加和/异或均可, 固件都接受)
  *   按下移动键发对应 CMD, 松开发 00
  *   调速键按下时 SPEED 发 1/2, 松开以及平时必须发 0
  *   自巡航模式下 CMD/SPEED 被忽略, 由 App/agv.c 自主直行避障;
+ *   循迹模式下 CMD/SPEED 被忽略, 由 App/track.c 按黑线自动行驶;
  *   切换模式时会先停车再切换, 上电默认蓝牙控制模式
  *
  * 控制方式(见 board_config.h 的 CAR_USE_PID):
@@ -18,8 +19,8 @@
  *     左右轮各自用 OPENLOOP_TRIM_* 补偿百分点修正偏慢的一侧
  *   - CAR_USE_PID=1 速度闭环 PID: 每 100ms 采样左右轮速度(脉冲/秒),
  *     PID 计算两路 PWM 占空比, 保证实际速度跟随设定档位
- *   - 测速码盘(20 格): 左轮 D0->P3.2(INT0)/右轮 D0->P3.3(INT1),
- *     使用测速时请拔掉底盘 J5 排线(循迹也占用 P3.2/P3.3)
+ *   - 测速码盘(20 格): 左轮 D0->P3.2(INT0)/右轮 D0->P3.3(INT1);
+ *     循迹传感器已改接 P3.6(左)/P3.7(右), 与码盘互不干扰, 无需换线
  *   - 调速档位 50%~100%: 开环时是占空比档位, 闭环时是目标速度档位
  *   - 左/右转: 内侧轮刹车, 外侧轮按 min(档位, MOTOR_TURN_PERCENT) 前进
  *
@@ -27,6 +28,7 @@
  *   第一行: L:xxx R:xxx RPM   左/右轮实测转速(转/分)
  *   第二行(蓝牙): T:xxx D:xxx/xxx   目标转速 + 左/右 PWM 占空比(%)
  *   第二行(自巡航): AUTO S:x D:xx/xx 状态机状态 + 左/右 PWM 占空比(%)
+ *   第二行(循迹): LINE S:x D:xx/xx 循迹状态(0 停 1 直 2 左 3 右) + 占空比(%)
  *   注意: P1.0/P1.1 同时是流水灯 L0/L1, 开启 LCD 后 L1/L2 状态灯不再驱动
  *
  * 注意:
@@ -42,6 +44,7 @@
 #include "encoder.h"
 #include "lcd1602.h"
 #include "agv.h"
+#include "track.h"
 #if (CAR_USE_PID)
 #include "pid.h"
 #endif
@@ -244,10 +247,11 @@ static void Car_Execute(unsigned char cmd)
 
 /*
  * 函数: Car_SetMode
- * 功能: 切换运行模式(0=蓝牙控制 1=自巡航 2=循迹预留)
+ * 功能: 切换运行模式(0=蓝牙控制 1=自巡航 2=循迹)
  * 说明: 切换时先停住当前动作并清空命令/调速状态, 防止切回蓝牙模式后
  *       沿用旧命令突然开动;
- *       进入自巡航时启动避障状态机; 离开自巡航时停车保持等待
+ *       离开自巡航调用 Agv_Stop 停避障; 离开循迹调用 Track_Stop 停车;
+ *       进入自巡航/循迹分别启动 Agv_Start / Track_Start
  */
 static void Car_SetMode(unsigned char mode)
 {
@@ -259,6 +263,10 @@ static void Car_SetMode(unsigned char mode)
 	if (s_mode == BT_MODE_AUTO)
 	{
 		Agv_Stop();
+	}
+	else if (s_mode == BT_MODE_LINE)
+	{
+		Track_Stop();               /* 停车退出循迹 */
 	}
 	else
 	{
@@ -282,7 +290,11 @@ static void Car_SetMode(unsigned char mode)
 	{
 		Agv_Start();                /* 启动自巡航: 直行 + 红外避障 */
 	}
-	/* BT_MODE_BT: 等 App 发运动命令; BT_MODE_LINE: 循迹预留, 保持停车 */
+	else if (mode == BT_MODE_LINE)
+	{
+		Track_Start();              /* 启动循迹: 两路红外跟黑线 */
+	}
+	/* BT_MODE_BT: 等 App 发运动命令 */
 }
 
 /*
@@ -498,6 +510,24 @@ static void Car_UpdateLcd(unsigned int nowMs)
 		LCD_ShowChar('/');
 		Car_LcdShow2((unsigned int)Agv_GetDutyRight());
 	}
+	else if (s_mode == BT_MODE_LINE)
+	{
+		/* "LINE S:x D:xx/xx" 恰好 16 字符 */
+		LCD_ShowChar('L');
+		LCD_ShowChar('I');
+		LCD_ShowChar('N');
+		LCD_ShowChar('E');
+		LCD_ShowChar(' ');
+		LCD_ShowChar('S');
+		LCD_ShowChar(':');
+		LCD_ShowChar((unsigned char)('0' + Track_GetState()));
+		LCD_ShowChar(' ');
+		LCD_ShowChar('D');
+		LCD_ShowChar(':');
+		Car_LcdShow2((unsigned int)Track_GetDutyLeft());
+		LCD_ShowChar('/');
+		Car_LcdShow2((unsigned int)Track_GetDutyRight());
+	}
 	else
 	{
 		LCD_ShowChar('T');
@@ -528,6 +558,7 @@ void main(void)
 	Tick_Init();                /* Timer2 1ms 时基 */
 	Encoder_Init();             /* 测速外部中断(P3.2/P3.3) */
 	Agv_Init();                 /* 避障红外/自巡航状态机初始化(电机保持停止) */
+	Track_Init();               /* 循迹传感器引脚初始化(不启动电机) */
 #if (CAR_USE_PID)
 	PID_Reset(&s_pidLeft, 0);
 	PID_Reset(&s_pidRight, 0);
@@ -600,6 +631,12 @@ void main(void)
 		{
 			now = Tick_GetMs();
 			Agv_Update(now);
+		}
+		else if (s_mode == BT_MODE_LINE)
+		{
+			/* 循迹模式: 每次循环更新循迹状态机(内部 10ms 步进, 非阻塞) */
+			now = Tick_GetMs();
+			Track_Update(now);
 		}
 
 #if (CAR_USE_PID)

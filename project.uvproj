@@ -423,6 +423,11 @@
               <FileType>1</FileType>
               <FilePath>.\Drivers\ultrasonic.c</FilePath>
             </File>
+            <File>
+              <FileName>track_sensor.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Drivers\track_sensor.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -437,6 +442,11 @@
               <FileName>agv.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\App\agv.c</FilePath>
+            </File>
+            <File>
+              <FileName>track.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\App\track.c</FilePath>
             </File>
           </Files>
         </Group>

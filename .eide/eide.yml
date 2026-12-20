@@ -26,11 +26,13 @@ virtualFolder:
         - path: Drivers/obstacle.c
         - path: Drivers/servo.c
         - path: Drivers/ultrasonic.c
+        - path: Drivers/track_sensor.c
       folders: []
     - name: App
       files:
         - path: App/pid.c
         - path: App/agv.c
+        - path: App/track.c
       folders: []
 dependenceList: []
 outDir: build
